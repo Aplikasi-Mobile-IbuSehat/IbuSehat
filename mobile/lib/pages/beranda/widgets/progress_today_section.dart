@@ -4,35 +4,36 @@ import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/providers/progress_provider.dart';
 import 'package:mobile/providers/sleep_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:mobile/theme/app_colors.dart';
 
-/// Tinggi kartu terkecil sebelum halaman beralih ke mode gulir.
-const double _minCardHeight = 104;
-const double _rowGap = 10;
-const double _columnGap = 10;
+const double _gap = 12;
 
-/// Tombol tidur melayang (SleepFab, 56 px + margin 16) menutupi pojok
-/// kanan-bawah kartu Jam Tidur saat kartu memanjang sampai di atas navbar.
-const double _fabCornerInset = 50;
-
-/// Mulai tinggi kartu ini, kartu Jam Tidur menyisakan ruang di kanan bawah
-/// untuk tombol tidur. Di bawahnya halaman sudah dalam mode gulir.
-const double _fabAwareMinCardHeight = 110;
+// Warna tiap metrik (ikon, pil persen, bilah progres).
+const _workoutColor = AppPalette.rose;
+const _waterColor = AppPalette.sky;
+const _nutritionColor = AppPalette.green;
+const _sleepColor = AppPalette.purple;
 
 final _thousands = NumberFormat.decimalPattern('id');
 final _oneDecimal = NumberFormat('#,##0.#', 'id');
 
-/// Ringkasan empat metrik minggu berjalan, dalam grid 2x2 yang mengisi
+/// Ringkasan empat metrik 7 hari terakhir (data `weekly` dari API progres,
+/// yaitu hari ini dan 6 hari sebelumnya), dalam grid 2x2 yang mengisi
 /// tinggi yang diberikan (lihat BerandaPage).
 class ProgressTodaySection extends StatelessWidget {
-  const ProgressTodaySection({
-    super.key,
-    required this.onTabSelected,
-  });
+  const ProgressTodaySection({super.key, required this.onTabSelected});
 
   final void Function(int) onTabSelected;
 
-  /// Tinggi terkecil section ini (judul + grid dengan kartu minimum).
-  static const double minHeight = 32 + 6 + _minCardHeight * 2 + _rowGap;
+  /// Rentang tanggal data mingguan, mis. "18–24 Nov".
+  static String _rangeLabel() {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final start = today.subtract(const Duration(days: 6));
+    final month = DateFormat('MMM', 'id');
+    return start.month == today.month
+        ? '${start.day}–${today.day} ${month.format(today)}'
+        : '${start.day} ${month.format(start)}–${today.day} ${month.format(today)}';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,20 +42,39 @@ class ProgressTodaySection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 32,
-          child: Row(
-            children: [
-              Expanded(child: Text('MINGGU INI', style: s.eyebrow)),
-              TextButton(
-                onPressed: () => onTabSelected(1),
-                style: TextButton.styleFrom(
-                  foregroundColor: s.ink,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        Row(
+          children: [
+            Text(
+              'Minggu ini',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: s.ink,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: s.isDark ? s.track : const Color(0xFFF0EEF3),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                _rangeLabel(),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: s.muted,
                 ),
-                child: const Row(
+              ),
+            ),
+            const Spacer(),
+            InkWell(
+              onTap: () => onTabSelected(1),
+              borderRadius: BorderRadius.circular(8),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
@@ -62,53 +82,41 @@ class ProgressTodaySection extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
+                        color: DashboardStyle.rose,
                       ),
                     ),
-                    SizedBox(width: 2),
-                    Icon(Icons.arrow_forward_rounded, size: 15),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: DashboardStyle.rose,
+                    ),
                   ],
                 ),
               ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        const Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: WorkoutProgressCard()),
+              SizedBox(width: _gap),
+              Expanded(child: WaterProgressCard()),
             ],
           ),
         ),
-        const SizedBox(height: 6),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final cardHeight = (constraints.maxHeight - _rowGap) / 2;
-
-              return Column(
-                children: [
-                  const Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: WorkoutProgressCard()),
-                        SizedBox(width: _columnGap),
-                        Expanded(child: WaterProgressCard()),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: _rowGap),
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Expanded(child: NutritionProgressCard()),
-                        const SizedBox(width: _columnGap),
-                        Expanded(
-                          child: SleepProgressCard(
-                            avoidFabCorner:
-                                cardHeight >= _fabAwareMinCardHeight,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
+        const SizedBox(height: _gap),
+        const Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: NutritionProgressCard()),
+              SizedBox(width: _gap),
+              // Pojok kanan-bawah kartu ini tertutup tombol "+" melayang.
+              Expanded(child: SleepProgressCard(avoidFabCorner: true)),
+            ],
           ),
         ),
       ],
@@ -129,10 +137,10 @@ class WorkoutProgressCard extends StatelessWidget {
         return ProgressCard(
           title: 'Olahraga',
           icon: Icons.directions_run_rounded,
-          color: DashboardStyle.workout,
+          color: _workoutColor,
           value: _thousands.format(workout?.totalMinutes ?? 0),
           unit: 'menit',
-          target: 'dari ${_thousands.format(target)} menit',
+          target: 'Target: ${_thousands.format(target)} menit',
           percent: workout?.percent ?? 0,
         );
       },
@@ -154,10 +162,10 @@ class WaterProgressCard extends StatelessWidget {
         return ProgressCard(
           title: 'Air putih',
           icon: Icons.water_drop_rounded,
-          color: DashboardStyle.water,
+          color: _waterColor,
           value: _oneDecimal.format(totalMl / 1000),
           unit: 'liter',
-          target: 'dari ${_oneDecimal.format(targetMl / 1000)} liter',
+          target: 'Target: ${_oneDecimal.format(targetMl / 1000)} liter',
           percent: water?.percent ?? 0,
         );
       },
@@ -178,10 +186,10 @@ class NutritionProgressCard extends StatelessWidget {
         return ProgressCard(
           title: 'Nutrisi',
           icon: Icons.restaurant_rounded,
-          color: DashboardStyle.nutrition,
+          color: _nutritionColor,
           value: _thousands.format(nutrition?.totalKkal ?? 0),
           unit: 'kkal',
-          target: 'dari ${_thousands.format(target)} kkal',
+          target: 'Target: ${_thousands.format(target)} kkal',
           percent: nutrition?.percent ?? 0,
         );
       },
@@ -192,7 +200,7 @@ class NutritionProgressCard extends StatelessWidget {
 class SleepProgressCard extends StatelessWidget {
   const SleepProgressCard({super.key, this.avoidFabCorner = false});
 
-  /// True bila pojok kanan-bawah kartu ini tertutup tombol tidur melayang.
+  /// True bila pojok kanan-bawah kartu tertutup tombol melayang.
   final bool avoidFabCorner;
 
   @override
@@ -202,10 +210,10 @@ class SleepProgressCard extends StatelessWidget {
         return ProgressCard(
           title: 'Tidur',
           icon: Icons.bedtime_rounded,
-          color: DashboardStyle.sleep,
+          color: _sleepColor,
           value: _oneDecimal.format(provider.weeklyTotalHours),
           unit: 'jam',
-          target: 'dari 49 jam',
+          target: 'Target: 49 jam',
           percent: provider.weeklyProgressPercent,
           avoidBottomRightCorner: avoidFabCorner,
         );
@@ -214,8 +222,8 @@ class SleepProgressCard extends StatelessWidget {
   }
 }
 
-/// Kartu satu metrik: label & persentase di atas, angka besar, lalu target
-/// dan bilah progres di bawah. Kartu meregang mengikuti tinggi grid.
+/// Kartu satu metrik: ikon di kotak lembut + pil persen di atas, nama,
+/// angka besar, bilah progres berwarna, lalu target.
 class ProgressCard extends StatelessWidget {
   const ProgressCard({
     super.key,
@@ -237,96 +245,132 @@ class ProgressCard extends StatelessWidget {
   final String target;
   final int percent;
 
-  /// Bila true, target & bilah progres menyisakan ruang di kanan bawah
-  /// kartu, yang tertutup tombol melayang.
+  /// Bila true, bagian bawah kartu (angka, bilah, target) menyisakan ruang
+  /// di kanan untuk tombol "+" melayang.
   final bool avoidBottomRightCorner;
 
   @override
   Widget build(BuildContext context) {
     final s = DashboardStyle.of(context);
     final progress = (percent / 100).clamp(0.0, 1.0);
+    final active = percent > 0;
 
     return Semantics(
-      label: '$title: $value $unit $target, $percent persen',
+      label: '$title: $value $unit, $target, $percent persen',
       excludeSemantics: true,
       child: Container(
-        decoration: s.cardDecoration(),
-        padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: s.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: s.isDark ? s.hairline : const Color(0xFFF3E9EE),
+          ),
+          boxShadow: s.isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: DashboardStyle.rose.withValues(alpha: 0.06),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 15, color: color),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: s.ink,
-                    ),
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: s.isDark ? 0.22 : 0.12),
+                    borderRadius: BorderRadius.circular(11),
                   ),
+                  child: Icon(icon, size: 19, color: color),
                 ),
-                Text(
-                  '$percent%',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: percent > 0 ? color : s.faint,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? color.withValues(alpha: s.isDark ? 0.25 : 0.12)
+                        : (s.isDark ? s.track : const Color(0xFFF2F1F5)),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '$percent%',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: active ? color : s.muted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
             ),
             const Spacer(),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+            Padding(
+              padding: EdgeInsets.only(right: avoidBottomRightCorner ? 52 : 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(value, style: s.figure(28)),
-                  const SizedBox(width: 4),
                   Text(
-                    unit,
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: s.muted,
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: EdgeInsets.only(
-                right: avoidBottomRightCorner ? _fabCornerInset : 0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(value, style: s.figure(26)),
+                        const SizedBox(width: 4),
+                        Text(
+                          unit,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: s.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(99),
                     child: LinearProgressIndicator(
                       value: progress,
-                      minHeight: 4,
-                      backgroundColor: s.track,
-                      valueColor: AlwaysStoppedAnimation<Color>(color),
+                      minHeight: 5,
+                      color: color,
+                      backgroundColor: s.isDark
+                          ? s.track
+                          : const Color(0xFFF1EFF4),
                     ),
                   ),
-                  const SizedBox(height: 7),
+                  const SizedBox(height: 6),
                   Text(
                     target,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w500,
                       color: s.muted,
                     ),

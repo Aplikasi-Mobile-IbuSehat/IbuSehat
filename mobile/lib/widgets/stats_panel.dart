@@ -1,76 +1,114 @@
 import 'package:flutter/material.dart';
 
-/// Dark bottom stats: GPS strip + Waktu | Pace | Jarak.
+/// Status sinyal GPS di bilah atas panel tracking.
+enum GpsSignal {
+  /// Masih mencari lokasi.
+  searching,
+
+  /// Lokasi didapat tapi akurasinya rendah.
+  weak,
+
+  /// Lokasi akurat, siap dipakai.
+  good,
+
+  /// Izin / GPS bermasalah; bilah bisa diketuk untuk mencoba lagi.
+  error,
+}
+
+/// Panel statistik gelap: bilah status GPS + kolom angka (waktu, jarak, …).
 class StatsPanel extends StatelessWidget {
   const StatsPanel({
     super.key,
-    required this.gpsAcquired,
-    required this.timeText,
-    required this.paceText,
-    required this.distanceText,
+    required this.signal,
+    required this.signalText,
+    required this.stats,
+    this.onSignalTap,
   });
 
-  final bool gpsAcquired;
-  final String timeText;
-  final String paceText;
-  final String distanceText;
+  final GpsSignal signal;
+  final String signalText;
+
+  /// Pasangan (nilai, label), mis. ('00:12', 'Waktu').
+  final List<(String, String)> stats;
+
+  /// Dipanggil saat bilah status diketuk (mis. coba lagi / buka pengaturan).
+  final VoidCallback? onSignalTap;
 
   @override
   Widget build(BuildContext context) {
+    final (bg, fg, icon) = switch (signal) {
+      GpsSignal.good => (
+        const Color(0xFF14532D),
+        const Color(0xFF4ADE80),
+        Icons.gps_fixed,
+      ),
+      GpsSignal.weak => (
+        const Color(0xFF422006),
+        const Color(0xFFE0A100),
+        Icons.gps_not_fixed,
+      ),
+      GpsSignal.searching => (
+        const Color(0xFF422006),
+        const Color(0xFFE0A100),
+        Icons.gps_not_fixed,
+      ),
+      GpsSignal.error => (
+        const Color(0xFF450A0A),
+        const Color(0xFFF87171),
+        Icons.location_off_rounded,
+      ),
+    };
+
+    final strip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (signal == GpsSignal.searching)
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+            )
+          else
+            Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              signalText,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: fg,
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+              ),
+            ),
+          ),
+          if (onSignalTap != null) ...[
+            const SizedBox(width: 6),
+            Icon(Icons.refresh_rounded, size: 18, color: fg),
+          ],
+        ],
+      ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: gpsAcquired
-                ? const Color(0xFF14532D)
-                : const Color(0xFF422006),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                gpsAcquired ? Icons.gps_fixed : Icons.gps_not_fixed,
-                size: 18,
-                color: gpsAcquired
-                    ? const Color(0xFF4ADE80)
-                    : const Color(0xFFFDE047),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                gpsAcquired ? 'GPS Didapat' : 'Mencari GPS...',
-                style: TextStyle(
-                  color: gpsAcquired
-                      ? const Color(0xFF4ADE80)
-                      : const Color(0xFFFDE047),
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
-              ),
-            ],
-          ),
-        ),
+        if (onSignalTap == null)
+          strip
+        else
+          GestureDetector(onTap: onSignalTap, child: strip),
         const SizedBox(height: 16),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _StatColumn(
-              value: timeText,
-              label: 'Waktu',
-              unit: '',
-            ),
-            _StatColumn(
-              value: paceText,
-              label: 'Pace rata2',
-              unit: '(/km)',
-            ),
-            _StatColumn(
-              value: distanceText,
-              label: 'Jarak',
-              unit: '(km)',
-            ),
+            for (final (value, label) in stats)
+              _StatColumn(value: value, label: label),
           ],
         ),
       ],
@@ -79,15 +117,10 @@ class StatsPanel extends StatelessWidget {
 }
 
 class _StatColumn extends StatelessWidget {
-  const _StatColumn({
-    required this.value,
-    required this.label,
-    required this.unit,
-  });
+  const _StatColumn({required this.value, required this.label});
 
   final String value;
   final String label;
-  final String unit;
 
   @override
   Widget build(BuildContext context) {
@@ -95,17 +128,23 @@ class _StatColumn extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            unit.isEmpty ? label : '$label $unit',
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,

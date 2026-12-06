@@ -227,7 +227,7 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('Langkah Perawatan', const Color(0xFF10B981)),
+        _sectionLabel('Langkah Perawatan', const Color(0xFF1E9E5A)),
         const SizedBox(height: 16),
         ...widget.recommendations.map((item) => _buildRecommendCard(item, isDark)),
       ],
@@ -245,7 +245,7 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
       decoration: BoxDecoration(
         color: surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.1)),
+        border: Border.all(color: const Color(0xFF1E9E5A).withValues(alpha: 0.1)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -253,11 +253,11 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: const Color(0xFF10B981).withValues(alpha: 0.1),
+              color: const Color(0xFF1E9E5A).withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: const Icon(Icons.check_circle_outline_rounded, 
-              color: Color(0xFF10B981), size: 22),
+              color: Color(0xFF1E9E5A), size: 22),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -296,7 +296,7 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('Yang Harus Dihindari', const Color(0xFFEF4444)),
+        _sectionLabel('Yang Harus Dihindari', const Color(0xFFD64545)),
         const SizedBox(height: 16),
         Container(
           width: double.infinity,
@@ -304,7 +304,7 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
           decoration: BoxDecoration(
             color: boxColor,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.1)),
+            border: Border.all(color: const Color(0xFFD64545).withValues(alpha: 0.1)),
           ),
           child: Column(
             children: widget.avoid.map((item) => Padding(
@@ -312,7 +312,7 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.close_rounded, color: Color(0xFFEF4444), size: 18),
+                  const Icon(Icons.close_rounded, color: Color(0xFFD64545), size: 18),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -338,7 +338,7 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+          colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

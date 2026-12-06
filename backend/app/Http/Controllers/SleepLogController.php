@@ -389,6 +389,13 @@ class SleepLogController extends Controller
                 'score' => $score,
                 'status_label' => $status['label'],
                 'emoji' => $status['emoji'],
+                // Detail tambahan untuk kartu riwayat (jam, interupsi, mood).
+                'sleep_time' => $log->sleep_time,
+                'wake_time' => $log->wake_time,
+                'night_wakings' => (int) $log->night_wakings,
+                'awake_duration' => (int) $log->awake_duration,
+                'mood' => $log->mood,
+                'notes' => $log->notes,
             ];
         });
 
@@ -463,6 +470,13 @@ class SleepLogController extends Controller
                 : $this->formatDurationCompact($sleepDebtMinutes),
             'sleep_debt_label' => $this->sleepDebtLabel($sleepDebtMinutes),
             'analysis' => $this->generateAnalysis($log->score, $effectiveMinutes, $nightWakings),
+            // Untuk garis waktu tidur di layar Hasil Skor Tidur.
+            'sleep_time' => $log->sleep_time,
+            'wake_time' => $log->wake_time,
+            'awake_duration' => (int) $log->awake_duration,
+            'mood' => $log->mood,
+            'mood_label' => $this->moodDisplay((string) $log->mood)['label'],
+            'mood_emoji' => $this->moodDisplay((string) $log->mood)['emoji'],
         ];
     }
 

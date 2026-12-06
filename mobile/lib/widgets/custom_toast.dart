@@ -121,7 +121,7 @@ class _CustomToastWidgetState extends State<CustomToastWidget> with SingleTicker
     
     // Jika error, gunakan warna merah sebagai background
     if (widget.isError) {
-      bgColor = const Color(0xFFEF4444).withValues(alpha: 0.9);
+      bgColor = const Color(0xFFD64545).withValues(alpha: 0.9);
     }
 
     final textColor = widget.isError 

@@ -440,10 +440,10 @@ class RecommendedSection extends StatelessWidget {
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return Container(
-                    color: isDark ? darkBorder : const Color(0xFFEDE9FE),
+                    color: isDark ? darkBorder : const Color(0xFFF1EDFA),
                     child: const Icon(
                       Icons.fitness_center_rounded,
-                      color: Color(0xFF7C3AED),
+                      color: Color(0xFF7C5CE6),
                       size: 36,
                     ),
                   );

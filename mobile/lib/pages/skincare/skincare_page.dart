@@ -118,7 +118,7 @@ class _SkincarePageState extends State<SkincarePage> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           gradient: isActive
-              ? const LinearGradient(colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)])
+              ? const LinearGradient(colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)])
               : null,
           color: isActive ? null : Colors.transparent,
         ),
@@ -586,7 +586,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Hiperpigmentasi',
       'icon': Icons.brightness_3_rounded,
       'image': 'assets/images/skincare/hiperpigmentasi.webp',
-      'color': const Color(0xFFF59E0B),
+      'color': const Color(0xFFD08700),
       'contentData': {
         'overview': 'Peningkatan melanin akibat perubahan hormon estrogen & progesteron selama kehamilan menyebabkan bercak gelap (melasma/chloasma) di wajah, leher, dan perut.',
         'recommendations': [
@@ -607,7 +607,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Kulit Kering & Dehidrasi',
       'icon': Icons.water_drop_outlined,
       'image': 'assets/images/skincare/kulit_kering.webp',
-      'color': const Color(0xFF3B82F6),
+      'color': const Color(0xFF1479C9),
       'contentData': {
         'overview': 'Penurunan kadar hormon estrogen setelah melahirkan mengurangi kemampuan kulit mempertahankan kelembaban, menyebabkan kulit terasa kering dan kusam.',
         'recommendations': [
@@ -628,7 +628,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Jerawat Hormonal',
       'icon': Icons.bubble_chart_rounded,
       'image': 'assets/images/skincare/jerawat_hormonal.webp',
-      'color': const Color(0xFFEF4444),
+      'color': const Color(0xFFD64545),
       'contentData': {
         'overview': 'Lonjakan hormon androgen setelah melahirkan dapat memicu produksi minyak berlebih, menyebabkan jerawat di area dagu dan pipi.',
         'recommendations': [
@@ -688,7 +688,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Perawatan Luka Operasi (Fase Awal)',
       'icon': Icons.medical_services_rounded,
       'image': 'assets/images/skincare/bekas_operasi.webp',
-      'color': const Color(0xFFEF4444),
+      'color': const Color(0xFFD64545),
       'contentData': {
         'overview': 'Luka operasi sesar perlu perawatan ketat pada 6-8 minggu pertama. Kebersihan adalah kunci penyembuhan.',
         'recommendations': [
@@ -707,7 +707,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Stretch Marks Pasca Sesar',
       'icon': Icons.linear_scale_rounded,
       'image': 'assets/images/skincare/stretch_marks_sesar.webp',
-      'color': const Color(0xFF10B981),
+      'color': const Color(0xFF1E9E5A),
       'contentData': {
         'overview': 'Perawatan stretch marks pada ibu sesar sama dengan normal, namun perlu hati-hati di sekitar area luka operasi.',
         'recommendations': [

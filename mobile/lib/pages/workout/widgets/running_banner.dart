@@ -1,104 +1,85 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/screens/tracking_screen.dart';
-import 'package:mobile/theme/app_colors.dart';
 
+/// Kartu "Mulai Melangkah" berupa satu gambar banner utuh
+/// (assets/images/banners/mulai_melangkah.png). Desain, teks, dan warnanya
+/// tidak diubah; seluruh kartu bisa diketuk untuk mulai melacak langkah.
 class RunningBanner extends StatelessWidget {
   const RunningBanner({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: cardGradient,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF7C3AED).withValues(alpha: 0.35),
-            blurRadius: 16,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Top row with icons
-          Row(
-            children: [
-              _buildTopIcon(Icons.location_on_outlined),
-              const SizedBox(width: 8),
-              _buildTopIcon(Icons.show_chart),
-              const SizedBox(width: 8),
-              _buildTopIcon(Icons.trending_up),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            'Siap untuk Melangkah?',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Lacak jarak, kecepatan, dan rutemu',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const TrackingScreen(),
-                  ),
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: const Color(0xFF111111),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                elevation: 0,
-              ),
-              child: const Text(
-                'Mulai Melangkah',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+  static const _asset = 'assets/images/banners/mulai_melangkah.png';
+
+  // Ukuran file PNG (piksel).
+  static const double _imageWidth = 1774;
+  static const double _imageHeight = 887;
+
+  // Area kartu di dalam PNG. Di luar area ini ada latar putih yang tidak
+  // termasuk desain, jadi dipotong dan sudutnya dibulatkan mengikuti kartu.
+  static const double _cardLeft = 17;
+  static const double _cardTop = 16;
+  static const double _cardWidth = 1745;
+  static const double _cardHeight = 848;
+  static const double _cardRadius = 96;
+
+  void _open(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const TrackingScreen()),
     );
   }
 
-  Widget _buildTopIcon(IconData icon) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.2),
-        shape: BoxShape.circle,
-      ),
-      child: Icon(
-        icon,
-        color: Colors.white,
-        size: 16,
-      ),
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Skala mengikuti lebar yang tersedia, rasio kartu tetap.
+        final scale = constraints.maxWidth / _cardWidth;
+        final radius = BorderRadius.circular(_cardRadius * scale);
+
+        return Semantics(
+          button: true,
+          label: 'Siap untuk Melangkah? Lacak jarak, kecepatan, dan rutemu. '
+              'Mulai Melangkah',
+          excludeSemantics: true,
+          child: Container(
+            width: constraints.maxWidth,
+            height: _cardHeight * scale,
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFE8487F).withValues(alpha: 0.22),
+                  blurRadius: 18,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: -_cardLeft * scale,
+                    top: -_cardTop * scale,
+                    width: _imageWidth * scale,
+                    height: _imageHeight * scale,
+                    child: Image.asset(
+                      _asset,
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.medium,
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(onTap: () => _open(context)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

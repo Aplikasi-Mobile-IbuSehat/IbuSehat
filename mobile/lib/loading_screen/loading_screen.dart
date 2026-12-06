@@ -10,7 +10,7 @@ import 'package:mobile/pages/main_page.dart';
 const LinearGradient cardGradient = LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
-  colors: [Color(0xFFA855F7), Color(0xFFEC4899)],
+  colors: [Color(0xFF8B5CF6), Color(0xFFE8487F)],
 );
 
 const Color kBackground  = Color(0xFFF5F5F5);
@@ -342,7 +342,7 @@ class LineDrawingPainter extends CustomPainter {
     required this.progress3,
   });
 
-  static const _gradColors = [Color(0xFFA855F7), Color(0xFFEC4899)];
+  static const _gradColors = [Color(0xFF8B5CF6), Color(0xFFE8487F)];
   static const double _scale = 220 / 1024;
 
   @override
@@ -412,7 +412,7 @@ class _SpinPainter extends CustomPainter {
       c,
       r,
       Paint()
-        ..color = const Color(0xFFA855F7).withValues(alpha: 0.12)
+        ..color = const Color(0xFF8B5CF6).withValues(alpha: 0.12)
         ..strokeWidth = 2.5
         ..style = PaintingStyle.stroke,
     );
@@ -425,7 +425,7 @@ class _SpinPainter extends CustomPainter {
       false,
       Paint()
         ..shader = SweepGradient(
-          colors: const [Color(0xFFA855F7), Color(0xFFEC4899)],
+          colors: const [Color(0xFF8B5CF6), Color(0xFFE8487F)],
           transform: GradientRotation(startAngle),
         ).createShader(rect)
         ..strokeWidth = 3.5

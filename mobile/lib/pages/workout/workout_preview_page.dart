@@ -16,7 +16,7 @@ class WorkoutPreviewPage extends StatelessWidget {
   final List<ExerciseData> exerciseDetails;
   final int? workoutId;
 
-  static const _purple = Color(0xFF7C3AED);
+  static const _purple = Color(0xFF7C5CE6);
 
   WorkoutPreviewPage({
     super.key,
@@ -429,7 +429,7 @@ class WorkoutPreviewPage extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF7C3AED), Color(0xFF9B59B6)],
+          colors: [Color(0xFF7C5CE6), Color(0xFF7C5CE6)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

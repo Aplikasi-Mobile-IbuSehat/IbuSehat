@@ -19,6 +19,7 @@ class SleepLogResult {
     this.moodEmoji,
     this.sleepTime,
     this.wakeTime,
+    this.awakeDuration = 0,
   });
 
   final int sleepLogId;
@@ -40,6 +41,9 @@ class SleepLogResult {
   final String? moodEmoji;
   final String? sleepTime;
   final String? wakeTime;
+
+  /// Total lama terjaga di malam hari (menit).
+  final int awakeDuration;
 
   static bool _parseBool(dynamic value) {
     if (value is bool) return value;
@@ -80,6 +84,7 @@ class SleepLogResult {
       moodEmoji: root['mood_emoji']?.toString(),
       sleepTime: root['sleep_time']?.toString(),
       wakeTime: root['wake_time']?.toString(),
+      awakeDuration: (root['awake_duration'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -103,6 +108,7 @@ class SleepLogResult {
         if (moodEmoji != null) 'mood_emoji': moodEmoji,
         if (sleepTime != null) 'sleep_time': sleepTime,
         if (wakeTime != null) 'wake_time': wakeTime,
+        'awake_duration': awakeDuration,
       };
 }
 

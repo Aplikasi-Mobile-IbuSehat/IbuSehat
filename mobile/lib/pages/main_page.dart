@@ -1,7 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:mobile/theme/app_colors.dart';
 
 import 'package:mobile/pages/beranda/beranda_page.dart';
 import 'package:mobile/pages/diet/diet_page.dart';
@@ -9,7 +8,8 @@ import 'package:mobile/pages/progress/progress_page.dart';
 import 'package:mobile/pages/settings/settings.dart';
 import 'package:mobile/pages/workout/workout_page.dart';
 import 'package:mobile/widgets/app_navbar.dart';
-import 'package:mobile/pages/beranda/sleep_fab.dart';
+import 'package:mobile/pages/beranda/quick_add_fab.dart';
+import 'package:mobile/utils/main_tab_request.dart';
 import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/widgets/custom_toast.dart';
 
@@ -51,11 +51,14 @@ class _MainPageState extends State<MainPage> {
 
     // Daftarkan listener untuk mendengarkan toast global
     CustomToast.toastNotifier.addListener(_onToastChanged);
+    // Permintaan pindah tab dari halaman lain (mis. "Ke Beranda").
+    mainTabRequest.addListener(_onTabRequest);
   }
 
   @override
   void dispose() {
     CustomToast.toastNotifier.removeListener(_onToastChanged);
+    mainTabRequest.removeListener(_onTabRequest);
     _berandaScrollController.dispose();
     super.dispose();
   }
@@ -66,6 +69,13 @@ class _MainPageState extends State<MainPage> {
         _activeToast = CustomToast.toastNotifier.value;
       });
     }
+  }
+
+  void _onTabRequest() {
+    final index = mainTabRequest.value;
+    if (index == null || !mounted) return;
+    mainTabRequest.value = null;
+    _onTabSelected(index.clamp(0, 4));
   }
 
   void _onTabSelected(int index) {
@@ -91,7 +101,8 @@ class _MainPageState extends State<MainPage> {
         }
 
         final now = DateTime.now();
-        if (_lastPressedAt == null || now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
+        if (_lastPressedAt == null ||
+            now.difference(_lastPressedAt!) > const Duration(seconds: 2)) {
           _lastPressedAt = now;
           CustomToast.show(context, 'Ketuk sekali lagi untuk keluar');
           return false;
@@ -139,13 +150,12 @@ class _MainPageState extends State<MainPage> {
                     },
                   ),
                 ),
-              AppNavbar(
-                currentIndex: _currentIndex,
-                onTap: _onTabSelected,
-              ),
+              AppNavbar(currentIndex: _currentIndex, onTap: _onTabSelected),
             ],
           ),
-          floatingActionButton: _currentIndex == 0 ? const SleepFab() : null,
+          floatingActionButton: _currentIndex == 0
+              ? QuickAddFab(onAddActivity: () => _onTabSelected(3))
+              : null,
         ),
       ),
     );

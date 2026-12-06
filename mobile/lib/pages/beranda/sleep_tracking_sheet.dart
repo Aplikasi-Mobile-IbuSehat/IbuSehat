@@ -109,11 +109,14 @@ class _SleepTrackingSheetState extends State<SleepTrackingSheet> {
                 ],
               ),
               const SizedBox(height: 40),
-              
+
               // Sleep Status Cards
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 18,
+                ),
                 decoration: BoxDecoration(
                   color: background,
                   borderRadius: BorderRadius.circular(20),
@@ -164,7 +167,10 @@ class _SleepTrackingSheetState extends State<SleepTrackingSheet> {
               const SizedBox(height: 16),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 24,
+                  horizontal: 20,
+                ),
                 decoration: BoxDecoration(
                   color: background,
                   borderRadius: BorderRadius.circular(20),
@@ -193,20 +199,17 @@ class _SleepTrackingSheetState extends State<SleepTrackingSheet> {
                     const SizedBox(height: 8),
                     Text(
                       'Diperbarui otomatis',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: textSecondary,
-                      ),
+                      style: TextStyle(fontSize: 12, color: textSecondary),
                     ),
                   ],
                 ),
               ),
 
               const SizedBox(height: 44),
-              
+
               const SizedBox(height: 36),
-              
-               // Button
+
+              // Button
               SizedBox(
                 width: double.infinity,
                 height: 56,
@@ -218,7 +221,9 @@ class _SleepTrackingSheetState extends State<SleepTrackingSheet> {
                     size: 20,
                   ),
                   label: Text(
-                    _isTracking ? 'Hentikan Pelacakan' : 'Mulai Pelacakan Tidur',
+                    _isTracking
+                        ? 'Hentikan Pelacakan'
+                        : 'Mulai Pelacakan Tidur',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -226,7 +231,9 @@ class _SleepTrackingSheetState extends State<SleepTrackingSheet> {
                     ),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _isTracking ? Colors.red : const Color(0xFFA855F7), 
+                    backgroundColor: _isTracking
+                        ? Colors.red
+                        : const Color(0xFF8B5CF6),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
                     ),
@@ -234,9 +241,9 @@ class _SleepTrackingSheetState extends State<SleepTrackingSheet> {
                   ),
                 ),
               ),
-              
+
               const SizedBox(height: 20),
-              
+
               Center(
                 child: Text(
                   'Letakkan ponsel di meja samping tempat tidur dan bersantailah',
@@ -255,5 +262,4 @@ class _SleepTrackingSheetState extends State<SleepTrackingSheet> {
       ),
     );
   }
-
 }

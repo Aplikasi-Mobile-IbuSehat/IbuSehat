@@ -121,6 +121,10 @@ class AuthService extends ChangeNotifier {
   /// untuk rebuild otomatis tanpa perlu polling manual.
   final ValueNotifier<AuthUser?> userNotifier = ValueNotifier<AuthUser?>(null);
 
+  /// Naik setiap kali Data Kesehatan (mis. berat badan) disimpan, supaya
+  /// tampilan yang memakainya (kartu Berat di Progres) memuat ulang.
+  final ValueNotifier<int> profileRevision = ValueNotifier<int>(0);
+
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
@@ -467,6 +471,54 @@ class AuthService extends ChangeNotifier {
       }
     } catch (_) {}
     await _setHealthDataComplete(complete);
+    profileRevision.value++;
+  }
+
+  /// Perbarui berat badan saat ini saja (30–200 kg). Mengembalikan berat
+  /// yang tersimpan di server.
+  Future<double> updateWeight(double weight) async {
+    final t = await token;
+    if (t == null || t.isEmpty) {
+      throw Exception('Anda belum login. Silakan masuk kembali.');
+    }
+
+    final response = await http
+        .put(
+          Uri.parse('${ApiConfig.apiBaseUrl}/profile'),
+          headers: await jsonHeadersWithAuth(),
+          body: jsonEncode({'weight': weight}),
+        )
+        .timeout(_timeout);
+
+    if (await _handleAuthExpiry(response.statusCode)) {
+      throw Exception('Sesi habis, silakan login ulang.');
+    }
+
+    Map<String, dynamic>? data;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        if (response.statusCode != 200) {
+          throw Exception(decoded['message'] is String
+              ? decoded['message'] as String
+              : 'Gagal menyimpan berat badan.');
+        }
+        if (decoded['data'] is Map<String, dynamic>) {
+          data = decoded['data'] as Map<String, dynamic>;
+        }
+      }
+    } on FormatException {
+      // Respons bukan JSON; ditangani di bawah.
+    }
+    if (response.statusCode != 200) {
+      throw Exception('Gagal menyimpan berat badan.');
+    }
+
+    if (data != null) {
+      await _setHealthDataComplete(AuthUser.parseHealthDataComplete(data));
+    }
+    profileRevision.value++;
+    return (data?['weight'] as num?)?.toDouble() ?? weight;
   }
 
   // ================= GOOGLE LOGIN =================

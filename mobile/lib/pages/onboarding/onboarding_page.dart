@@ -24,7 +24,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
   static const int _minHeightCm = 100;
   static const int _maxHeightCm = 220;
   static const LinearGradient _primaryGradient = LinearGradient(
-    colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+    colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)],
     begin: Alignment.centerLeft,
     end: Alignment.centerRight,
   );

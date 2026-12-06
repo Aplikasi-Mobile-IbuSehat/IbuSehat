@@ -13,18 +13,17 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:mobile/models/activity_model.dart';
 import 'package:mobile/theme/app_colors.dart';
+import 'package:mobile/utils/map_tiles.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 
 // ─── Colors ────────────────────────────────────────────────────────────────
-const _kPrimary    = Color(0xFF7C3AED);
-const _kBlue       = Color(0xFF3B82F6);
-const _kAmber      = Color(0xFFF59E0B);
-const _kOrange     = Color(0xFFF97316);
-const _kChipBg     = Color(0xFFEDE9FE);
-const _kShareDarkTileUrl =
-    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const _kPrimary    = Color(0xFF7C5CE6);
+const _kBlue       = Color(0xFF1479C9);
+const _kAmber      = Color(0xFFD08700);
+const _kOrange     = Color(0xFFF08A24);
+const _kChipBg     = Color(0xFFF1EDFA);
 const _kShareCardWidth = 400.0;
 const _kShareCardHeight = 600.0;
 
@@ -538,11 +537,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                           onMapReady: () => _fitRouteToMap(pts),
                         ),
                         children: [
-                          TileLayer(
-                            urlTemplate:
-                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: 'com.ibusehat.app',
-                          ),
+                          osmTileLayer(),
                           if (pts.length >= 2)
                             PolylineLayer(polylines: [
                               Polyline(
@@ -562,7 +557,7 @@ class _ActivityDetailScreenState extends State<ActivityDetailScreen> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF22C55E),
+                                    color: const Color(0xFF22A45D),
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: const Text(
@@ -988,11 +983,7 @@ class _ActivityShareCardState extends State<_ActivityShareCard> {
               ),
             ),
             children: [
-              TileLayer(
-                urlTemplate: _kShareDarkTileUrl,
-                subdomains: const ['a', 'b', 'c', 'd'],
-                userAgentPackageName: 'com.ibusehat.app',
-              ),
+              osmTileLayer(),
               if (widget.points.length >= 2)
                 PolylineLayer(
                   polylines: [

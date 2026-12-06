@@ -605,10 +605,10 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
 
   Color _getFoodColor(Food food) {
     final category = (food.category ?? '').toLowerCase();
-    if (category.contains('buah')) return const Color(0xFFEF4444);
-    if (category.contains('sayur')) return const Color(0xFF22C55E);
-    if (category.contains('kacang')) return const Color(0xFFF59E0B);
-    if (category.contains('susu')) return const Color(0xFF3B82F6);
+    if (category.contains('buah')) return const Color(0xFFD64545);
+    if (category.contains('sayur')) return const Color(0xFF22A45D);
+    if (category.contains('kacang')) return const Color(0xFFD08700);
+    if (category.contains('susu')) return const Color(0xFF1479C9);
     if (category.contains('olahan')) return const Color(0xFF8B5CF6);
     return const Color(0xFF8B5CF6);
   }

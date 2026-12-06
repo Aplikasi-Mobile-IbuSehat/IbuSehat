@@ -16,7 +16,7 @@ class SleepFab extends StatelessWidget {
           gradient: buttonGradient,
           boxShadow: [
             BoxShadow(
-              color: Color(0x406C4DFF),
+              color: Color(0x408B5CF6),
               blurRadius: 12,
               offset: Offset(0, 4),
             ),
@@ -30,9 +30,7 @@ class SleepFab extends StatelessWidget {
             onTap: () {
               Navigator.push(
                 context,
-                MaterialPageRoute<void>(
-                  builder: (_) => const CatatTidurPage(),
-                ),
+                MaterialPageRoute<void>(builder: (_) => const CatatTidurPage()),
               );
             },
             child: const Stack(

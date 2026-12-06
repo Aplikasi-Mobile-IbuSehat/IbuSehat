@@ -41,7 +41,7 @@ class _CategoriesSectionState extends State<CategoriesSection> {
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
     final surface = isDark ? darkSurface : lightSurface;
     final border = isDark ? darkBorder : const Color(0xFFE5E7EB);
-    const purple = Color(0xFF7C3AED);
+    const purple = Color(0xFF7C5CE6);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

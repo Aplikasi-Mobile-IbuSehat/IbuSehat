@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:device_info_plus/device_info_plus.dart';
@@ -12,9 +12,9 @@ import 'package:screenshot/screenshot.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:mobile/theme/app_colors.dart';
 
-const _kPrimary = Color(0xFF6C4DFF);
+const _kPrimary = Color(0xFF8B5CF6);
 const _kSecondary = Color(0xFF8B5CF6);
-const _kAccent = Color(0xFF7C3AED);
+const _kAccent = Color(0xFF7C5CE6);
 
 const _kShareCardWidth = 360.0;
 
@@ -31,8 +31,7 @@ class _ShareAchievementPageState extends State<ShareAchievementPage> {
   final ScreenshotController _screenshotController = ScreenshotController();
   bool _isProcessing = false;
 
-  int get _effectiveStreakDays =>
-      widget.streakDays > 0 ? widget.streakDays : 5;
+  int get _effectiveStreakDays => widget.streakDays > 0 ? widget.streakDays : 5;
 
   String get _shareCaption =>
       'Aku konsisten $_effectiveStreakDays hari penuh menjaga kesehatan di IbuSehat! '
@@ -85,9 +84,7 @@ class _ShareAchievementPageState extends State<ShareAchievementPage> {
       final androidInfo = await DeviceInfoPlugin().androidInfo;
       sdkInt = androidInfo.version.sdkInt;
     } catch (e) {
-      debugPrint(
-        'ShareAchievementPage._ensureGallerySavePermission: $e',
-      );
+      debugPrint('ShareAchievementPage._ensureGallerySavePermission: $e');
     }
 
     if (sdkInt > 28) return true;
@@ -117,7 +114,10 @@ class _ShareAchievementPageState extends State<ShareAchievementPage> {
     try {
       final permitted = await _ensureGallerySavePermission();
       if (!permitted) {
-        _showSnack('Izin galeri diperlukan untuk menyimpan gambar.', isError: true);
+        _showSnack(
+          'Izin galeri diperlukan untuk menyimpan gambar.',
+          isError: true,
+        );
         return;
       }
 
@@ -133,7 +133,8 @@ class _ShareAchievementPageState extends State<ShareAchievementPage> {
         name: 'IbuSehat_Streak_$_effectiveStreakDays',
       );
 
-      final success = result is Map &&
+      final success =
+          result is Map &&
           (result['isSuccess'] == true || result['isSuccess'] == 'true');
       _showSnack(
         success ? 'Berhasil disimpan ke Galeri!' : 'Gagal menyimpan ke galeri.',
@@ -189,7 +190,11 @@ class _ShareAchievementPageState extends State<ShareAchievementPage> {
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, color: textPrimary, size: 20),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: textPrimary,
+            size: 20,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
@@ -453,11 +458,7 @@ class _AchievementShareCard extends StatelessWidget {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF7C3AED),
-            Color(0xFF8B5CF6),
-            Color(0xFFA78BFA),
-          ],
+          colors: [Color(0xFF7C5CE6), Color(0xFF8B5CF6), Color(0xFF8B5CF6)],
           stops: [0.0, 0.55, 1.0],
         ),
         boxShadow: [
@@ -488,27 +489,27 @@ class _AchievementShareCard extends StatelessWidget {
           const Positioned(
             top: 72,
             left: 12,
-            child: _ConfettiDot(color: Color(0xFFFFD700), size: 7),
+            child: _ConfettiDot(color: Color(0xFFD08700), size: 7),
           ),
           const Positioned(
             top: 36,
             right: 28,
-            child: _ConfettiDot(color: Color(0xFFEC4899), size: 6),
+            child: _ConfettiDot(color: Color(0xFFE8487F), size: 6),
           ),
           const Positioned(
             top: 110,
             right: 16,
-            child: _ConfettiDot(color: Color(0xFF34D399), size: 5),
+            child: _ConfettiDot(color: Color(0xFF22A45D), size: 5),
           ),
           const Positioned(
             bottom: 88,
             left: 20,
-            child: _ConfettiDot(color: Color(0xFFFBBF24), size: 6),
+            child: _ConfettiDot(color: Color(0xFFD08700), size: 6),
           ),
           const Positioned(
             bottom: 120,
             right: 36,
-            child: _ConfettiDot(color: Color(0xFF60A5FA), size: 5),
+            child: _ConfettiDot(color: Color(0xFF3FA4E8), size: 5),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
@@ -542,9 +543,7 @@ class _AchievementShareCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.28),
-        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -591,10 +590,7 @@ class _AchievementShareCard extends StatelessWidget {
             color: Colors.white.withValues(alpha: 0.2),
             shape: BoxShape.circle,
           ),
-          child: const Text(
-            '🔥',
-            style: TextStyle(fontSize: 18),
-          ),
+          child: const Text('🔥', style: TextStyle(fontSize: 18)),
         ),
       ],
     );
@@ -620,9 +616,7 @@ class _AchievementShareCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.2),
-        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
       ),
       child: Center(
         child: _TrophyWithStreak(
@@ -654,7 +648,7 @@ class _AchievementShareCard extends StatelessWidget {
             width: 8,
             height: 8,
             decoration: const BoxDecoration(
-              color: Color(0xFF22C55E),
+              color: Color(0xFF22A45D),
               shape: BoxShape.circle,
             ),
           ),
@@ -712,9 +706,7 @@ class _HashtagChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
-        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
       ),
       child: Text(
         label,
@@ -753,10 +745,7 @@ class _GlowOrb extends StatelessWidget {
 }
 
 class _TrophyWithStreak extends StatelessWidget {
-  const _TrophyWithStreak({
-    required this.streakDays,
-    required this.trophySize,
-  });
+  const _TrophyWithStreak({required this.streakDays, required this.trophySize});
 
   final int streakDays;
   final double trophySize;
@@ -768,8 +757,8 @@ class _TrophyWithStreak extends StatelessWidget {
     final fontSize = streakDays >= 100
         ? trophySize * 0.22
         : streakDays >= 10
-            ? trophySize * 0.28
-            : trophySize * 0.34;
+        ? trophySize * 0.28
+        : trophySize * 0.34;
 
     return SizedBox(
       width: glowSize,
@@ -815,9 +804,9 @@ class _TrophyWithStreak extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Color(0xFFFFF8DC),
-                      Color(0xFFFFD700),
-                      Color(0xFFE6A800),
+                      Color(0xFFFFF3D6),
+                      Color(0xFFD08700),
+                      Color(0xFFD08700),
                     ],
                   ).createShader(bounds),
                   blendMode: BlendMode.srcIn,
@@ -844,7 +833,7 @@ class _TrophyWithStreak extends StatelessWidget {
                           blurRadius: 4,
                         ),
                         Shadow(
-                          color: Color(0x66B8860B),
+                          color: Color(0x66B7791F),
                           offset: Offset(0, 1),
                           blurRadius: 2,
                         ),

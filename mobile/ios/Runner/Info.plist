@@ -97,6 +97,10 @@
 	<key>NSLocationAlwaysUsageDescription</key>
 	<string>Lokasi digunakan untuk memperbarui rute aktivitas saat aplikasi di latar belakang.</string>
 
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 
 </dict>
 

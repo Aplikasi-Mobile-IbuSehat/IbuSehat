@@ -1,11 +1,25 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:mobile/models/sleep_history_item.dart';
+import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
+import 'package:mobile/pages/catat_tidur_page.dart';
 import 'package:mobile/pages/sleep/widgets/hasil_skor_tidur_dialog.dart';
 import 'package:mobile/services/sleep_service.dart';
 import 'package:mobile/theme/app_colors.dart';
+import 'package:mobile/widgets/app_page_background.dart';
 
-const _kPrimary = Color(0xFF7C3AED);
+const _danger = Color(0xFFD64545);
+
+enum _Period { week, month }
+
+/// Kondisi bangun, sama seperti pilihan di halaman Catat Tidur.
+const _moods = <String, (String, String)>{
+  'sangat_baik': ('Segar', '🥰'),
+  'baik': ('Baik', '😊'),
+  'netral': ('Cukup', '😐'),
+  'buruk': ('Lelah', '🥱'),
+  'sangat_buruk': ('Drop', '😫'),
+};
 
 class RiwayatTidurPage extends StatefulWidget {
   const RiwayatTidurPage({super.key});
@@ -20,7 +34,8 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
   List<SleepHistoryItem> _items = [];
   bool _loading = true;
   String? _error;
-  bool _weeklyOnly = true;
+  _Period _period = _Period.week;
+  String? _moodFilter;
   bool _deleteMode = false;
   int? _deletingId;
 
@@ -38,7 +53,7 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
 
     try {
       final items = await _sleepService.fetchHistory(
-        period: _weeklyOnly ? 'weekly' : 'all',
+        period: _period == _Period.week ? 'weekly' : 'all',
       );
       if (!mounted) return;
       setState(() {
@@ -60,21 +75,145 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
     }
   }
 
-  void _togglePeriod() {
-    setState(() => _weeklyOnly = !_weeklyOnly);
+  void _setPeriod(_Period period) {
+    if (_period == period) return;
+    setState(() => _period = period);
     _loadHistory();
   }
 
+  /// Item setelah filter "Bulan Ini" (sisi klien) dan kategori mood.
+  List<SleepHistoryItem> get _visibleItems {
+    final now = DateTime.now();
+    return _items.where((item) {
+      if (_period == _Period.month) {
+        final d = DateTime.tryParse(item.dateIso);
+        if (d == null || d.year != now.year || d.month != now.month) {
+          return false;
+        }
+      }
+      if (_moodFilter != null && item.mood != _moodFilter) return false;
+      return true;
+    }).toList();
+  }
+
+  /// Kelompokkan per minggu kalender (Senin–Minggu).
+  List<(String, List<SleepHistoryItem>)> _groups(List<SleepHistoryItem> items) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final thisMonday = today.subtract(Duration(days: today.weekday - 1));
+    final lastMonday = thisMonday.subtract(const Duration(days: 7));
+
+    final thisWeek = <SleepHistoryItem>[];
+    final lastWeek = <SleepHistoryItem>[];
+    final older = <SleepHistoryItem>[];
+    for (final item in items) {
+      final d = DateTime.tryParse(item.dateIso);
+      if (d != null && !d.isBefore(thisMonday)) {
+        thisWeek.add(item);
+      } else if (d != null && !d.isBefore(lastMonday)) {
+        lastWeek.add(item);
+      } else {
+        older.add(item);
+      }
+    }
+    return [
+      if (thisWeek.isNotEmpty) ('MINGGU INI', thisWeek),
+      if (lastWeek.isNotEmpty) ('MINGGU LALU', lastWeek),
+      if (older.isNotEmpty) ('SEBELUMNYA', older),
+    ];
+  }
+
+  void _toggleDeleteMode() {
+    setState(() => _deleteMode = !_deleteMode);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            _deleteMode
+                ? 'Ketuk riwayat untuk menghapus'
+                : 'Mode hapus dimatikan',
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  Future<void> _pickMood() async {
+    final s = DashboardStyle.of(context);
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: s.card,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: s.hairline,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Kategori Mood Bangun',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: s.ink,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _MoodChoice(
+                  label: 'Semua Mood',
+                  selected: _moodFilter == null,
+                  onTap: () => Navigator.pop(ctx, ''),
+                ),
+                for (final e in _moods.entries)
+                  _MoodChoice(
+                    label: '${e.value.$2}  ${e.value.$1}',
+                    selected: _moodFilter == e.key,
+                    onTap: () => Navigator.pop(ctx, e.key),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _moodFilter = picked.isEmpty ? null : picked);
+  }
+
+  Future<void> _openNewLog() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CatatTidurPage()),
+    );
+    if (mounted) _loadHistory();
+  }
+
   Future<void> _confirmAndDelete(SleepHistoryItem item) async {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? darkSurface : lightSurface;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+    final s = DashboardStyle.of(context);
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: surface,
+        backgroundColor: s.card,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
@@ -82,32 +221,25 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w700,
-            color: textPrimary,
+            color: s.ink,
           ),
         ),
         content: Text(
           'Riwayat tidur ${item.date} (${item.sleepDuration}) akan dihapus permanen.',
-          style: TextStyle(
-            fontSize: 14,
-            color: textSecondary,
-            height: 1.45,
-          ),
+          style: TextStyle(fontSize: 14, color: s.muted, height: 1.45),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
               'Batal',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: textSecondary,
-              ),
+              style: TextStyle(fontWeight: FontWeight.w600, color: s.muted),
             ),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
+              backgroundColor: _danger,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -140,15 +272,17 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
             style: TextStyle(fontWeight: FontWeight.w600),
           ),
           behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
       );
     } on SleepServiceException catch (e) {
       if (!mounted) return;
       setState(() => _deletingId = null);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
       setState(() => _deletingId = null);
@@ -168,9 +302,9 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
 
   Future<void> _openDetail(int logId) async {
     if (logId <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Data riwayat tidak valid')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Data riwayat tidak valid')));
       return;
     }
 
@@ -183,8 +317,9 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
         loadingContext = dialogContext;
         return const PopScope(
           canPop: false,
-          child:
-              Center(child: CircularProgressIndicator(color: _kPrimary)),
+          child: Center(
+            child: CircularProgressIndicator(color: AppPalette.rose),
+          ),
         );
       },
     );
@@ -203,8 +338,9 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
         Navigator.of(loadingContext!).pop();
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e, st) {
       debugPrint('RiwayatTidurPage._openDetail: $e\n$st');
       if (loadingContext?.mounted ?? false) {
@@ -219,122 +355,123 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? darkBackground : lightBackground;
-    final surface = isDark ? darkSurface : lightSurface;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
+    final s = DashboardStyle.of(context);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      backgroundColor: bg,
-      appBar: AppBar(
-        backgroundColor: bg,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          onPressed: () => Navigator.pop(context),
-          icon: Icon(Icons.arrow_back_ios_new_rounded,
-              size: 18, color: textPrimary),
-        ),
-        centerTitle: true,
-        title: Text(
-          'Riwayat Tidur',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-          ),
-        ),
-        actions: [
-          // Delete toggle
-          Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: IconButton(
-              onPressed: (_items.isEmpty || _loading)
-                  ? null
-                  : () {
-                      setState(() => _deleteMode = !_deleteMode);
-                      if (_deleteMode) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Ketuk riwayat untuk menghapus'),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      }
-                    },
-              icon: Icon(
-                _deleteMode
-                    ? Icons.delete_rounded
-                    : Icons.delete_outline_rounded,
-                color: _deleteMode
-                    ? const Color(0xFFEF4444)
-                    : textSecondary,
-                size: 22,
-              ),
-            ),
-          ),
-
-          // Period toggle
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: GestureDetector(
-              onTap: _togglePeriod,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: _kPrimary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
+    return AppPageBackground(
+      soft: true,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      _weeklyOnly ? 'Mingguan' : 'Semua',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: _kPrimary,
+                    _CircleButton(
+                      icon: Icons.arrow_back_ios_new_rounded,
+                      iconSize: 17,
+                      tooltip: 'Kembali',
+                      onTap: () => Navigator.pop(context),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Riwayat Tidur',
+                            style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                              color: s.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            'Pemulihan & Pola Istirahat Ibu',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, color: s.muted),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.swap_horiz_rounded,
-                        size: 14, color: _kPrimary),
+                    _CircleButton(
+                      icon: _deleteMode
+                          ? Icons.delete_rounded
+                          : Icons.delete_outline_rounded,
+                      tooltip: 'Mode hapus',
+                      color: _deleteMode ? _danger : null,
+                      active: _deleteMode,
+                      onTap: (_items.isEmpty || _loading)
+                          ? null
+                          : _toggleDeleteMode,
+                    ),
+                    const SizedBox(width: 8),
+                    _CircleButton(
+                      icon: Icons.tune_rounded,
+                      tooltip: 'Filter mood',
+                      color: _moodFilter != null ? AppPalette.rose : null,
+                      onTap: _pickMood,
+                    ),
                   ],
                 ),
               ),
-            ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 38,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    _FilterChip(
+                      label: '7 Hari Terakhir',
+                      selected: _period == _Period.week,
+                      onTap: () => _setPeriod(_Period.week),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: 'Bulan Ini',
+                      selected: _period == _Period.month,
+                      onTap: () => _setPeriod(_Period.month),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChip(
+                      label: _moodFilter == null
+                          ? 'Kategori Mood'
+                          : 'Mood: ${_moods[_moodFilter]!.$1}',
+                      selected: _moodFilter != null,
+                      trailing: Icons.keyboard_arrow_down_rounded,
+                      onTap: _pickMood,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Expanded(child: _buildBody(s)),
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, 8, 20, bottomInset + 16),
+                child: _GradientButton(
+                  label: 'Catat Sesi Tidur Baru',
+                  onTap: _openNewLog,
+                ),
+              ),
+            ],
           ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: border),
         ),
-      ),
-      body: _buildBody(
-        isDark: isDark,
-        bg: bg,
-        surface: surface,
-        textPrimary: textPrimary,
-        textSecondary: textSecondary,
-        border: border,
       ),
     );
   }
 
-  Widget _buildBody({
-    required bool isDark,
-    required Color bg,
-    required Color surface,
-    required Color textPrimary,
-    required Color textSecondary,
-    required Color border,
-  }) {
+  Widget _buildBody(DashboardStyle s) {
     if (_loading) {
       return const Center(
-        child: CircularProgressIndicator(color: _kPrimary),
+        child: CircularProgressIndicator(color: AppPalette.rose),
       );
     }
 
@@ -343,22 +480,19 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.cloud_off_outlined, size: 48, color: textSecondary),
+              Icon(Icons.cloud_off_outlined, size: 48, color: s.muted),
               const SizedBox(height: 12),
               Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: textSecondary,
-                ),
+                style: TextStyle(fontWeight: FontWeight.w600, color: s.muted),
               ),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _loadHistory,
-                style: FilledButton.styleFrom(backgroundColor: _kPrimary),
+                style: FilledButton.styleFrom(backgroundColor: AppPalette.rose),
                 child: const Text('Coba Lagi'),
               ),
             ],
@@ -367,37 +501,296 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
       );
     }
 
-    if (_items.isEmpty) {
+    final items = _visibleItems;
+    if (items.isEmpty) {
       return Center(
-        child: Text(
-          'Belum ada riwayat tidur',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: textSecondary,
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: s.isDark
+                      ? AppPalette.lavender.withValues(alpha: 0.2)
+                      : AppPalette.lavenderSoft,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Icon(
+                  Icons.bedtime_outlined,
+                  size: 30,
+                  color: AppPalette.lavender,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                _items.isEmpty
+                    ? 'Belum ada riwayat tidur'
+                    : 'Tidak ada sesi yang cocok dengan filter',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: s.ink,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Catat tidur Bunda untuk melihat pola istirahat di sini.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: s.muted, height: 1.4),
+              ),
+            ],
           ),
         ),
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      itemCount: _items.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final item = _items[index];
-        return _HistoryCard(
-          item: item,
-          isDeleting: _deletingId == item.id,
-          deleteMode: _deleteMode,
-          isDark: isDark,
-          surface: surface,
-          textPrimary: textPrimary,
-          textSecondary: textSecondary,
-          border: border,
-          onTap: () => _onCardTap(item),
-        );
-      },
+    final groups = _groups(items);
+    return RefreshIndicator(
+      color: AppPalette.rose,
+      onRefresh: _loadHistory,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+        children: [
+          for (final (title, list) in groups) ...[
+            _GroupHeader(title: title, count: list.length),
+            for (final item in list) ...[
+              _HistoryCard(
+                item: item,
+                isDeleting: _deletingId == item.id,
+                deleteMode: _deleteMode,
+                onTap: () => _onCardTap(item),
+              ),
+              const SizedBox(height: 10),
+            ],
+            const SizedBox(height: 10),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ── Komponen ──────────────────────────────────────────────────
+
+/// Warna aksen menurut skor (sama dengan ambang label status di server).
+Color _scoreColor(int score) {
+  if (score >= 85) return AppPalette.green;
+  if (score >= 70) return AppPalette.sky;
+  if (score >= 55) return AppPalette.amber;
+  return AppPalette.rose;
+}
+
+Color _scoreSoft(int score) {
+  if (score >= 85) return AppPalette.greenSoft;
+  if (score >= 70) return AppPalette.skySoft;
+  if (score >= 55) return AppPalette.amberSoft;
+  return AppPalette.roseSoft;
+}
+
+Color _scoreInk(int score) {
+  if (score >= 85) return AppPalette.greenDeep;
+  if (score >= 70) return AppPalette.skyStrong;
+  if (score >= 55) return AppPalette.amberDeep;
+  return AppPalette.roseDeep;
+}
+
+class _CircleButton extends StatelessWidget {
+  const _CircleButton({
+    required this.icon,
+    required this.tooltip,
+    this.onTap,
+    this.color,
+    this.iconSize = 20,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Color? color;
+  final double iconSize;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active
+            ? (s.isDark
+                  ? _danger.withValues(alpha: 0.18)
+                  : const Color(0xFFFFF1F2))
+            : s.card,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: active
+                ? _danger.withValues(alpha: 0.4)
+                : (s.isDark ? s.hairline : AppPalette.cardBorder),
+          ),
+        ),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: onTap == null ? s.faint : (color ?? s.ink),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final IconData? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    final fg = selected ? Colors.white : s.ink;
+    return Material(
+      color: selected ? AppPalette.rose : s.card,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected
+              ? AppPalette.rose
+              : (s.isDark ? s.hairline : AppPalette.cardBorder),
+        ),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, trailing == null ? 16 : 10, 0),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: 2),
+                Icon(trailing, size: 18, color: fg),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MoodChoice extends StatelessWidget {
+  const _MoodChoice({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return Material(
+      color: selected
+          ? (s.isDark
+                ? AppPalette.rose.withValues(alpha: 0.2)
+                : AppPalette.roseSoft)
+          : (s.isDark ? s.track : const Color(0xFFF6F7FB)),
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected ? AppPalette.rose : Colors.transparent,
+        ),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? AppPalette.rose : s.ink,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({required this.title, required this.count});
+
+  final String title;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 0, 10),
+      child: Row(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1,
+              color: s.muted,
+            ),
+          ),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: s.isDark
+                  ? AppPalette.rose.withValues(alpha: 0.18)
+                  : AppPalette.roseSoft,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(
+              '$count Sesi Dicatat',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: AppPalette.rose,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -408,124 +801,293 @@ class _HistoryCard extends StatelessWidget {
     required this.onTap,
     required this.isDeleting,
     required this.deleteMode,
-    required this.isDark,
-    required this.surface,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.border,
   });
 
   final SleepHistoryItem item;
   final VoidCallback onTap;
   final bool isDeleting;
   final bool deleteMode;
-  final bool isDark;
-  final Color surface;
-  final Color textPrimary;
-  final Color textSecondary;
-  final Color border;
+
+  static final _dateFmt = DateFormat('EEE, d MMM', 'id');
+
+  String get _subtitle {
+    final d = DateTime.tryParse(item.dateIso);
+    final date = d == null ? item.date : _dateFmt.format(d);
+    final start = item.sleepTime;
+    final end = item.wakeTime;
+    if (start == null || end == null) return date;
+    return '$date · $start – $end';
+  }
+
+  String get _wakeLine {
+    if (item.nightWakings <= 0) return 'Tidur lelap tanpa interupsi';
+    final notes = item.notes?.trim();
+    final extra = (notes != null && notes.isNotEmpty)
+        ? ' ($notes)'
+        : (item.awakeDuration > 0 ? ' (±${item.awakeDuration} mnt)' : '');
+    return 'Terbangun: ${item.nightWakings}x$extra';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final activeBorder =
-        deleteMode ? const Color(0xFFEF4444) : border;
+    final s = DashboardStyle.of(context);
+    final score = item.score;
+    final accent = _scoreColor(score);
+    final mood = _moods[item.mood];
 
-    return Material(
-      color: surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: isDeleting ? null : onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: activeBorder),
-          ),
-          child: Row(
-            children: [
-              // Date & Duration
-              Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.date,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      item.sleepDuration,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
+    return Opacity(
+      opacity: isDeleting ? 0.5 : 1,
+      child: Material(
+        color: s.card,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: isDeleting ? null : onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: deleteMode
+                    ? _danger.withValues(alpha: 0.55)
+                    : (s.isDark ? s.hairline : AppPalette.cardBorder),
               ),
-
-              // Score
-              Expanded(
-                flex: 2,
-                child: Column(
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      '${item.score}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: _kPrimary,
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: s.isDark
+                            ? AppPalette.lavender.withValues(alpha: 0.2)
+                            : AppPalette.lavenderSoft,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.bedtime_rounded,
+                        size: 22,
+                        color: AppPalette.lavender,
                       ),
                     ),
-                    Text(
-                      'skor',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                        color: textSecondary,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.sleepDuration,
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                              color: s.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, color: s.muted),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-
-              // Status
-              Expanded(
-                flex: 3,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        item.statusLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: textPrimary,
+                    const SizedBox(width: 10),
+                    if (deleteMode)
+                      isDeleting
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: _danger,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.delete_outline_rounded,
+                              color: _danger,
+                            )
+                    else
+                      Container(
+                        width: 54,
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        decoration: BoxDecoration(
+                          color: s.isDark
+                              ? accent.withValues(alpha: 0.18)
+                              : _scoreSoft(score),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              '$score',
+                              style: TextStyle(
+                                fontSize: 19,
+                                height: 1.1,
+                                fontWeight: FontWeight.w800,
+                                color: _scoreInk(score),
+                              ),
+                            ),
+                            Text(
+                              'SKOR',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.8,
+                                color: _scoreInk(score).withValues(alpha: 0.75),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _Pill(
+                      dot: accent,
+                      label: item.statusLabel,
+                      fg: _scoreInk(score),
+                      bg: s.isDark
+                          ? accent.withValues(alpha: 0.18)
+                          : _scoreSoft(score),
+                    ),
+                    if (mood != null)
+                      _Pill(
+                        label: '${mood.$2} ${mood.$1}',
+                        fg: s.ink,
+                        bg: s.isDark ? s.track : const Color(0xFFF6F7FB),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Icon(
+                      item.nightWakings > 0
+                          ? Icons.nightlight_outlined
+                          : Icons.check_circle_outline_rounded,
+                      size: 15,
+                      color: item.nightWakings > 0
+                          ? AppPalette.amberDeep
+                          : AppPalette.green,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      item.emoji,
-                      style: const TextStyle(fontSize: 20),
+                    Expanded(
+                      child: Text(
+                        _wakeLine,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: s.muted),
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.fg,
+    required this.bg,
+    this.dot,
+  });
+
+  final String label;
+  final Color fg;
+  final Color bg;
+  final Color? dot;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (dot != null) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GradientButton extends StatelessWidget {
+  const _GradientButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: AppPalette.buttonGradient,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: AppPalette.rose.withValues(alpha: 0.3),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.add_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

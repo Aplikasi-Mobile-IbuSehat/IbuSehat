@@ -73,40 +73,44 @@ class AppNavbar extends StatelessWidget {
     final bool isActive = currentIndex == index;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final inactiveColor = isDark ? darkTextSecondary : lightTextSecondary;
-    final activeTextColor = isDark ? darkTextPrimary : lightTextPrimary;
 
     return GestureDetector(
       onTap: () => onTap(index),
       behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 8),
+      child: Padding(
+        // Tinggi total sama seperti sebelumnya (ikon 24 + padding 8 atas-bawah
+        // = sorotan 30 + padding 5).
+        padding: const EdgeInsets.symmetric(vertical: 5),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (isActive)
-              ShaderMask(
-                shaderCallback: (bounds) => buttonGradient.createShader(bounds),
-                child: Icon(
-                  activeIcon,
-                  color: Colors.white,
-                  size: 24,
-                ),
-              )
-            else
-              Icon(
-                inactiveIcon,
-                color: inactiveColor,
-                size: 24,
+            // Tab aktif: ikon pink di atas sorotan pink lembut.
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeInOut,
+              width: 46,
+              height: 30,
+              decoration: BoxDecoration(
+                color: isActive
+                    ? (isDark
+                          ? AppPalette.rose.withValues(alpha: 0.22)
+                          : AppPalette.roseSoft)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
               ),
+              child: Icon(
+                isActive ? activeIcon : inactiveIcon,
+                color: isActive ? AppPalette.rose : inactiveColor,
+                size: 22,
+              ),
+            ),
             const SizedBox(height: 4),
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 250),
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: isActive ? activeTextColor : inactiveColor,
+                color: isActive ? AppPalette.rose : inactiveColor,
                 letterSpacing: -0.2,
               ),
               child: Text(label),

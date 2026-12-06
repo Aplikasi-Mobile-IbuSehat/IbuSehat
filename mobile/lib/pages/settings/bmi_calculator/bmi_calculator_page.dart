@@ -63,29 +63,29 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
   void _updateBMIStatus(double bmi) {
     if (bmi < 18.5) {
       _bmiStatus = 'Kekurangan Berat Badan';
-      _bmiStatusColor = const Color(0xFF3B82F6);
+      _bmiStatusColor = const Color(0xFF1479C9);
     } else if (bmi < 25) {
       _bmiStatus = 'Normal (Ideal)';
-      _bmiStatusColor = const Color(0xFF10B981);
+      _bmiStatusColor = const Color(0xFF1E9E5A);
     } else if (bmi < 30) {
       _bmiStatus = 'Kelebihan Berat Badan';
-      _bmiStatusColor = const Color(0xFFF59E0B);
+      _bmiStatusColor = const Color(0xFFD08700);
     } else {
       _bmiStatus = 'Obesitas';
-      _bmiStatusColor = const Color(0xFFEF4444);
+      _bmiStatusColor = const Color(0xFFD64545);
     }
   }
 
   void _updateWHtRStatus(double whtr) {
     if (whtr < 0.5) {
       _whtrStatus = 'Risiko Rendah / Sehat';
-      _whtrStatusColor = const Color(0xFF10B981);
+      _whtrStatusColor = const Color(0xFF1E9E5A);
     } else if (whtr < 0.6) {
       _whtrStatus = 'Risiko Meningkat';
-      _whtrStatusColor = const Color(0xFFF59E0B);
+      _whtrStatusColor = const Color(0xFFD08700);
     } else {
       _whtrStatus = 'Risiko Tinggi';
-      _whtrStatusColor = const Color(0xFFEF4444);
+      _whtrStatusColor = const Color(0xFFD64545);
     }
   }
 
@@ -362,7 +362,7 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
 
-    const accentColor = Color(0xFFEC4899); // pink — wanita
+    const accentColor = Color(0xFFE8487F); // pink — wanita
 
     return Container(
       width: double.infinity,
@@ -556,10 +556,10 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
           ),
           child: Column(
             children: [
-              _buildTableItem('Kurang', '< 18.5', const Color(0xFF3B82F6), isDark: isDark, isFirst: true),
-              _buildTableItem('Normal', '18.5 - 24.9', const Color(0xFF10B981), isDark: isDark),
-              _buildTableItem('Kelebihan', '25.0 - 29.9', const Color(0xFFF59E0B), isDark: isDark),
-              _buildTableItem('Obesitas', '≥ 30.0', const Color(0xFFEF4444), isDark: isDark, isLast: true),
+              _buildTableItem('Kurang', '< 18.5', const Color(0xFF1479C9), isDark: isDark, isFirst: true),
+              _buildTableItem('Normal', '18.5 - 24.9', const Color(0xFF1E9E5A), isDark: isDark),
+              _buildTableItem('Kelebihan', '25.0 - 29.9', const Color(0xFFD08700), isDark: isDark),
+              _buildTableItem('Obesitas', '≥ 30.0', const Color(0xFFD64545), isDark: isDark, isLast: true),
             ],
           ),
         ),

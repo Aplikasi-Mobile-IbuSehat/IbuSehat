@@ -167,11 +167,11 @@ class _StreakCelebrationOverlayState extends State<StreakCelebrationOverlay>
               gravity: 0.3,
               shouldLoop: false,
               colors: const [
-                Color(0xFF6C4DFF),
                 Color(0xFF8B5CF6),
-                Color(0xFFF472B6),
-                Color(0xFFFBBF24),
-                Color(0xFF22C55E),
+                Color(0xFF8B5CF6),
+                Color(0xFFF27BA4),
+                Color(0xFFD08700),
+                Color(0xFF22A45D),
               ],
             ),
           ),
@@ -194,7 +194,7 @@ class _StreakCelebrationOverlayState extends State<StreakCelebrationOverlay>
                   borderRadius: BorderRadius.circular(32),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFF6C4DFF).withOpacity(0.3),
+                      color: const Color(0xFF8B5CF6).withOpacity(0.3),
                       blurRadius: 24,
                       offset: const Offset(0, 8),
                     ),
@@ -215,13 +215,13 @@ class _StreakCelebrationOverlayState extends State<StreakCelebrationOverlay>
                               shape: BoxShape.circle,
                               gradient: LinearGradient(
                                 colors: [
-                                  Color(0xFF6C4DFF).withOpacity(0.2),
+                                  Color(0xFF8B5CF6).withOpacity(0.2),
                                   Color(0xFF8B5CF6).withOpacity(0.1),
                                 ],
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: const Color(0xFF6C4DFF).withOpacity(0.4),
+                                  color: const Color(0xFF8B5CF6).withOpacity(0.4),
                                   blurRadius: 32 * _fireScale.value,
                                   spreadRadius: 8 * _fireScale.value,
                                 ),
@@ -261,7 +261,7 @@ class _StreakCelebrationOverlayState extends State<StreakCelebrationOverlay>
                           ),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
-                              colors: [Color(0xFF6C4DFF), Color(0xFF8B5CF6)],
+                              colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)],
                             ),
                             borderRadius: BorderRadius.circular(20),
                           ),
@@ -302,10 +302,10 @@ class _StreakCelebrationOverlayState extends State<StreakCelebrationOverlay>
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFBBF24).withOpacity(0.2),
+                          color: const Color(0xFFD08700).withOpacity(0.2),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: const Color(0xFFFBBF24),
+                            color: const Color(0xFFD08700),
                             width: 2,
                           ),
                         ),
@@ -342,7 +342,7 @@ class _StreakCelebrationOverlayState extends State<StreakCelebrationOverlay>
                         child: ElevatedButton(
                           onPressed: _dismiss,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF6C4DFF),
+                            backgroundColor: const Color(0xFF8B5CF6),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(

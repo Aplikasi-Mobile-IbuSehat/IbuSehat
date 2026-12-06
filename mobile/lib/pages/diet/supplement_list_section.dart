@@ -364,7 +364,7 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                         Text(
                           supplement.isTaken ? 'Sudah diminum' : 'Belum diminum',
                           style: TextStyle(
-                            color: supplement.isTaken ? const Color(0xFF22C55E) : textSecondary,
+                            color: supplement.isTaken ? const Color(0xFF22A45D) : textSecondary,
                             fontSize: 12,
                             fontWeight: supplement.isTaken ? FontWeight.w600 : FontWeight.normal,
                           ),
@@ -406,17 +406,17 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                       height: 32,
                       decoration: BoxDecoration(
                         color: supplement.isTaken
-                            ? const Color(0xFF22C55E).withValues(alpha: 0.1)
+                            ? const Color(0xFF22A45D).withValues(alpha: 0.1)
                             : (isDark ? darkBorder : lightBackground),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: supplement.isTaken ? const Color(0xFF22C55E) : border,
+                          color: supplement.isTaken ? const Color(0xFF22A45D) : border,
                           width: 1.5,
                         ),
                       ),
                       child: Icon(
                         Icons.check_rounded,
-                        color: supplement.isTaken ? const Color(0xFF22C55E) : textSecondary,
+                        color: supplement.isTaken ? const Color(0xFF22A45D) : textSecondary,
                         size: 20,
                       ),
                     ),
@@ -468,7 +468,7 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE8E4FF),
+                    color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFEDE7FF),
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
@@ -521,7 +521,7 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
     final surface = isDark ? darkSurface : lightSurface;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
-    const kPrimary = Color(0xFF7C3AED);
+    const kPrimary = Color(0xFF7C5CE6);
 
     showModalBottomSheet<void>(
       context: context,
@@ -591,7 +591,7 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                           child: const Text(
                             'Simpan',
                             style: TextStyle(
-                              color: Color(0xFF7C3AED),
+                              color: Color(0xFF7C5CE6),
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),

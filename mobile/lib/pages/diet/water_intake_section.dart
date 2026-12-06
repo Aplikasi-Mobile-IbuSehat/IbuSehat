@@ -305,7 +305,7 @@ class DietWaterIntakeSectionState extends State<DietWaterIntakeSection> {
                       value: progress,
                       backgroundColor: isDark ? darkBorder : lightBorder,
                       valueColor: const AlwaysStoppedAnimation<Color>(
-                          Color(0xFFA855F7)),
+                          Color(0xFF8B5CF6)),
                       minHeight: 8,
                     ),
                   ),

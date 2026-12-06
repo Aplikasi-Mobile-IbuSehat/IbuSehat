@@ -112,7 +112,7 @@ class _ModernRefreshIndicatorState extends State<_ModernRefreshIndicator>
             sweep: widget.spinning ? 0.72 : widget.pull.clamp(0.0, 1.0) * 0.65,
             rotation: widget.spinning ? _spin.value * 2 * math.pi : -math.pi / 2,
             trackColor: track,
-            gradientColors: const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+            gradientColors: const [Color(0xFF8B5CF6), Color(0xFFE8487F)],
           ),
         );
       },

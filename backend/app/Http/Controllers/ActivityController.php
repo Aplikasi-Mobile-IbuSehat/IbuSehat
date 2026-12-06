@@ -37,7 +37,8 @@ class ActivityController extends Controller
             'duration_seconds' => 'required|integer|min:0',
             'pace' => 'nullable|string|max:16',
             'calories' => 'nullable|integer|min:0',
-            'coordinates' => 'required|array',
+            // Boleh kosong: sesi singkat / sinyal GPS lemah tetap bisa disimpan.
+            'coordinates' => 'present|array',
             'coordinates.*.lat' => 'required|numeric',
             'coordinates.*.lng' => 'required|numeric',
             'started_at' => 'required|date',

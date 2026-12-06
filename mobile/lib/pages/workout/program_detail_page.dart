@@ -20,7 +20,7 @@ class ProgramDetailPage extends StatefulWidget {
 }
 
 class _ProgramDetailPageState extends State<ProgramDetailPage> {
-  static const _purple = Color(0xFF7C3AED);
+  static const _purple = Color(0xFF7C5CE6);
 
   static const List<String> _difficulties = [
     'Pemula',

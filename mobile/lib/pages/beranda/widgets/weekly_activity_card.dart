@@ -1,17 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/models/streak_models.dart';
-import 'package:mobile/pages/beranda/share_achievement_page.dart';
 import 'package:mobile/pages/beranda/streak_detail_page.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
+import 'package:mobile/theme/app_colors.dart';
 
 /// Status satu hari di minggu berjalan.
 enum DayStatus { done, today, missed, future }
 
-/// Kartu streak di dashboard.
-///
-/// Ciri khasnya "rantai streak": hari-hari yang selesai berturut-turut
-/// tersambung menjadi satu kapsul, sehingga panjang streak terbaca dari
-/// bentuknya. Seluruh kartu bisa diketuk untuk membuka detail streak.
+const _pink = AppPalette.rose;
+const _pinkSoft = AppPalette.roseSoft;
+const _amber = AppPalette.amberDeep;
+const _amberSoft = AppPalette.amberSoft;
+
+/// Kartu streak di Beranda: label "STREAK AKTIF", rekor, jumlah hari
+/// berturut-turut, keterangan, lalu tujuh hari minggu berjalan (Min–Sab).
+/// Hari yang selesai berupa lingkaran pink bercentang. Seluruh kartu bisa
+/// diketuk untuk membuka detail streak (di sana juga ada tombol bagikan).
 class WeeklyActivityCard extends StatelessWidget {
   const WeeklyActivityCard({
     super.key,
@@ -39,67 +43,106 @@ class WeeklyActivityCard extends StatelessWidget {
     final s = DashboardStyle.of(context);
     final current = streakData?.streakActive ?? 0;
     final longest = streakData?.streakLongest ?? 0;
+    final radius = BorderRadius.circular(24);
 
-    return Material(
-      color: Colors.transparent,
-      child: Ink(
-        decoration: s.cardDecoration(),
+    // Bayangan di Container luar; Material membulat agar efek ketuk
+    // mengikuti sudut kartu.
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: s.isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: _pink.withValues(alpha: 0.08),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+      ),
+      child: Material(
+        color: s.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: s.isDark ? s.hairline : const Color(0xFFFFE6EF),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(DashboardStyle.radius),
           onTap: () => _openDetail(context),
+          borderRadius: radius,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 8, 18),
+            padding: const EdgeInsets.fromLTRB(18, 14, 10, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text('STREAK', style: s.eyebrow)),
-                    _IconAction(
-                      icon: Icons.info_outline_rounded,
-                      tooltip: 'Tentang streak',
-                      color: s.muted,
-                      onTap: () => _showStreakInfoDialog(context, s),
+                    _Pill(
+                      icon: Icons.local_fire_department_rounded,
+                      iconColor: _pink,
+                      text: current > 0 ? 'STREAK AKTIF' : 'STREAK',
+                      textColor: _pink,
+                      background: s.isDark
+                          ? _pink.withValues(alpha: 0.22)
+                          : _pinkSoft,
+                      letterSpacing: 0.8,
                     ),
-                    _IconAction(
-                      icon: Icons.ios_share_rounded,
-                      tooltip: 'Bagikan streak',
-                      color: s.muted,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              ShareAchievementPage(streakDays: current),
-                        ),
+                    const Spacer(),
+                    _Pill(
+                      icon: Icons.emoji_events_rounded,
+                      iconColor: const Color(0xFFE0A100),
+                      text: 'Rekor: $longest hari',
+                      textColor: s.isDark ? const Color(0xFFE0A100) : _amber,
+                      background: s.isDark
+                          ? const Color(0x33E0A100)
+                          : _amberSoft,
+                    ),
+                    IconButton(
+                      onPressed: () => _showStreakInfoDialog(context, s),
+                      tooltip: 'Tentang streak',
+                      icon: Icon(
+                        Icons.info_outline_rounded,
+                        size: 19,
+                        color: s.muted,
                       ),
+                      visualDensity: VisualDensity.compact,
+                      splashRadius: 20,
                     ),
                   ],
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(right: 10),
+                  padding: const EdgeInsets.only(right: 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const SizedBox(height: 8),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.baseline,
                         textBaseline: TextBaseline.alphabetic,
                         children: [
-                          Text('$current', style: s.figure(52)),
+                          Text('$current', style: s.figure(40)),
                           const SizedBox(width: 6),
-                          Text(
-                            'hari berturut-turut',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: s.ink,
+                          Flexible(
+                            child: Text(
+                              'hari berturut-turut',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: s.ink,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      _Caption(current: current, longest: longest, style: s),
-                      const SizedBox(height: 20),
-                      _StreakChain(streakData: streakData, style: s),
+                      // Saat streak sedang jadi rekor, keterangan disembunyikan.
+                      if (current == 0 || current < longest) ...[
+                        const SizedBox(height: 6),
+                        _Caption(current: current, longest: longest),
+                      ],
+                      const SizedBox(height: 16),
+                      _WeekRow(streakData: streakData),
                     ],
                   ),
                 ),
@@ -130,8 +173,7 @@ class WeeklyActivityCard extends StatelessWidget {
           'Streak menghitung berapa hari berturut-turut kamu aktif. '
           'Satu hari terhitung saat kamu menyelesaikan latihan atau '
           'mencatat kesehatanmu.\n\n'
-          'Di rantai mingguan, hari yang berturut-turut selesai tersambung '
-          'menjadi satu.',
+          'Hari yang sudah selesai ditandai lingkaran pink bercentang.',
           style: TextStyle(
             fontSize: 14,
             color: s.muted,
@@ -142,9 +184,7 @@ class WeeklyActivityCard extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            style: TextButton.styleFrom(
-              foregroundColor: DashboardStyle.iris,
-            ),
+            style: TextButton.styleFrom(foregroundColor: _pink),
             child: const Text(
               'Mengerti',
               style: TextStyle(fontWeight: FontWeight.w700),
@@ -156,71 +196,86 @@ class WeeklyActivityCard extends StatelessWidget {
   }
 }
 
-class _Caption extends StatelessWidget {
-  const _Caption({
-    required this.current,
-    required this.longest,
-    required this.style,
+/// Pil kecil berikon, mis. "STREAK AKTIF" atau "Rekor: 2 hari".
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.icon,
+    required this.iconColor,
+    required this.text,
+    required this.textColor,
+    required this.background,
+    this.letterSpacing = 0,
   });
 
-  final int current;
-  final int longest;
-  final DashboardStyle style;
+  final IconData icon;
+  final Color iconColor;
+  final String text;
+  final Color textColor;
+  final Color background;
+  final double letterSpacing;
 
   @override
   Widget build(BuildContext context) {
-    final text = current == 0
-        ? 'Selesaikan latihan atau catat kesehatanmu hari ini untuk memulai.'
-        : current >= longest
-            ? 'Ini rekor terpanjangmu.'
-            : 'Rekor terpanjangmu $longest hari.';
-
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 13,
-        height: 1.35,
-        fontWeight: FontWeight.w500,
-        color: style.muted,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: iconColor),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: letterSpacing,
+              color: textColor,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _IconAction extends StatelessWidget {
-  const _IconAction({
-    required this.icon,
-    required this.tooltip,
-    required this.color,
-    required this.onTap,
-  });
+class _Caption extends StatelessWidget {
+  const _Caption({required this.current, required this.longest});
 
-  final IconData icon;
-  final String tooltip;
-  final Color color;
-  final VoidCallback onTap;
+  final int current;
+  final int longest;
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onTap,
-      tooltip: tooltip,
-      icon: Icon(icon, size: 19, color: color),
-      visualDensity: VisualDensity.compact,
-      splashRadius: 20,
+    final s = DashboardStyle.of(context);
+    final text = current == 0
+        ? 'Selesaikan latihan atau catat kesehatanmu hari ini untuk memulai.'
+        : 'Berturut-turut. ${longest - current} hari lagi menyamai '
+              'rekormu.';
+
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 13,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+        color: s.muted,
+      ),
     );
   }
 }
 
-/// Rantai streak minggu berjalan (Minggu–Sabtu).
-class _StreakChain extends StatelessWidget {
-  const _StreakChain({required this.streakData, required this.style});
+/// Tujuh hari minggu berjalan (Minggu–Sabtu): nama hari, lingkaran status,
+/// lalu tanggal.
+class _WeekRow extends StatelessWidget {
+  const _WeekRow({required this.streakData});
 
   final StreakData? streakData;
-  final DashboardStyle style;
 
   static const _dayLabels = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-  static const double _chainHeight = 26;
 
   List<DayStatus> _statuses(DateTime startOfWeek, DateTime today) {
     final byDate = <String, String>{
@@ -230,7 +285,8 @@ class _StreakChain extends StatelessWidget {
 
     return List.generate(7, (i) {
       final day = startOfWeek.add(Duration(days: i));
-      final key = '${day.year.toString().padLeft(4, '0')}-'
+      final key =
+          '${day.year.toString().padLeft(4, '0')}-'
           '${day.month.toString().padLeft(2, '0')}-'
           '${day.day.toString().padLeft(2, '0')}';
 
@@ -242,106 +298,70 @@ class _StreakChain extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
     final today = DateUtils.dateOnly(DateTime.now());
     final startOfWeek = today.subtract(Duration(days: today.weekday % 7));
     final statuses = _statuses(startOfWeek, today);
 
     return Semantics(
-      label: 'Rantai streak minggu ini: '
-          '${statuses.where((d) => d == DayStatus.done).length} dari 7 hari selesai',
-      child: Column(
+      label:
+          'Minggu ini: '
+          '${statuses.where((d) => d == DayStatus.done).length} dari 7 hari '
+          'selesai',
+      excludeSemantics: true,
+      child: Row(
         children: [
-          SizedBox(
-            height: _chainHeight,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _ChainPainter(statuses: statuses, style: style),
-                  ),
-                ),
-                Row(
-                  children: [
-                    for (final status in statuses)
-                      Expanded(
-                        child: status == DayStatus.done
-                            ? const Icon(
-                                Icons.check_rounded,
-                                size: 14,
-                                color: Colors.white,
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                  ],
-                ),
-              ],
+          for (var i = 0; i < 7; i++)
+            Expanded(
+              child: _DayColumn(
+                label: _dayLabels[i],
+                date: startOfWeek.add(Duration(days: i)).day,
+                status: statuses[i],
+                s: s,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (var i = 0; i < 7; i++)
-                Expanded(
-                  child: _DayLabel(
-                    label: _dayLabels[i],
-                    date: startOfWeek.add(Duration(days: i)).day,
-                    isToday: statuses[i] == DayStatus.today ||
-                        DateUtils.isSameDay(
-                          startOfWeek.add(Duration(days: i)),
-                          today,
-                        ),
-                    isFuture: statuses[i] == DayStatus.future,
-                    style: style,
-                  ),
-                ),
-            ],
-          ),
         ],
       ),
     );
   }
 }
 
-class _DayLabel extends StatelessWidget {
-  const _DayLabel({
+class _DayColumn extends StatelessWidget {
+  const _DayColumn({
     required this.label,
     required this.date,
-    required this.isToday,
-    required this.isFuture,
-    required this.style,
+    required this.status,
+    required this.s,
   });
 
   final String label;
   final int date;
-  final bool isToday;
-  final bool isFuture;
-  final DashboardStyle style;
+  final DayStatus status;
+  final DashboardStyle s;
 
   @override
   Widget build(BuildContext context) {
-    final color = isToday
-        ? DashboardStyle.iris
-        : isFuture
-            ? style.faint
-            : style.muted;
+    final highlighted = status == DayStatus.done || status == DayStatus.today;
+    final labelColor = highlighted
+        ? _pink
+        : s.muted.withValues(alpha: status == DayStatus.future ? 0.7 : 1);
+    final weight = highlighted ? FontWeight.w800 : FontWeight.w600;
 
     return Column(
       children: [
         Text(
           label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
-            color: color,
-          ),
+          style: TextStyle(fontSize: 11, fontWeight: weight, color: labelColor),
         ),
-        const SizedBox(height: 1),
+        const SizedBox(height: 6),
+        _DayCircle(status: status, s: s),
+        const SizedBox(height: 6),
         Text(
           '$date',
           style: TextStyle(
-            fontSize: 11,
-            fontWeight: isToday ? FontWeight.w800 : FontWeight.w500,
-            color: color,
+            fontSize: 11.5,
+            fontWeight: weight,
+            color: highlighted ? _pink : s.muted,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -350,98 +370,76 @@ class _DayLabel extends StatelessWidget {
   }
 }
 
-class _ChainPainter extends CustomPainter {
-  _ChainPainter({required this.statuses, required this.style});
+class _DayCircle extends StatelessWidget {
+  const _DayCircle({required this.status, required this.s});
 
-  final List<DayStatus> statuses;
-  final DashboardStyle style;
+  final DayStatus status;
+  final DashboardStyle s;
+
+  static const double _size = 34;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final cell = size.width / statuses.length;
-    final cy = size.height / 2;
-    final r = size.height / 2;
-    double cx(int i) => cell * (i + 0.5);
-
-    // Benang dasar yang menghubungkan seluruh minggu.
-    canvas.drawLine(
-      Offset(cx(0), cy),
-      Offset(cx(statuses.length - 1), cy),
-      Paint()
-        ..color = style.track
-        ..strokeWidth = 2
-        ..strokeCap = StrokeCap.round,
+  Widget build(BuildContext context) {
+    final dot = Container(
+      width: 5,
+      height: 5,
+      decoration: BoxDecoration(
+        color: status == DayStatus.today ? _pink : s.faint,
+        shape: BoxShape.circle,
+      ),
     );
 
-    // Hari yang selesai berturut-turut digabung menjadi satu kapsul.
-    final chainPaint = Paint()
-      ..shader = DashboardStyle.chainGradient
-          .createShader(Offset.zero & size);
-
-    var i = 0;
-    while (i < statuses.length) {
-      if (statuses[i] != DayStatus.done) {
-        i++;
-        continue;
-      }
-      final start = i;
-      while (i + 1 < statuses.length && statuses[i + 1] == DayStatus.done) {
-        i++;
-      }
-      canvas.drawRRect(
-        RRect.fromLTRBR(
-          cx(start) - r,
-          0,
-          cx(i) + r,
-          size.height,
-          Radius.circular(r),
+    return switch (status) {
+      DayStatus.done => Container(
+        width: _size,
+        height: _size,
+        decoration: BoxDecoration(
+          color: _pink,
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: _pink.withValues(alpha: 0.3),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
-        chainPaint,
-      );
-      i++;
-    }
-
-    for (var d = 0; d < statuses.length; d++) {
-      final center = Offset(cx(d), cy);
-      switch (statuses[d]) {
-        case DayStatus.done:
-          break;
-        case DayStatus.today:
-          canvas.drawCircle(center, r - 1, Paint()..color = style.card);
-          canvas.drawCircle(
-            center,
-            r - 2,
-            Paint()
-              ..color = DashboardStyle.iris
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2,
-          );
-        case DayStatus.missed:
-          canvas.drawCircle(center, 4, Paint()..color = style.faint);
-        case DayStatus.future:
-          canvas.drawCircle(center, 6, Paint()..color = style.card);
-          canvas.drawCircle(
-            center,
-            5,
-            Paint()
-              ..color = style.track
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.5,
-          );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ChainPainter old) =>
-      old.style.isDark != style.isDark ||
-      !_listEquals(old.statuses, statuses);
-
-  static bool _listEquals(List<DayStatus> a, List<DayStatus> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
+        child: const Icon(Icons.check_rounded, size: 18, color: Colors.white),
+      ),
+      DayStatus.today => Container(
+        width: _size,
+        height: _size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: s.card,
+          shape: BoxShape.circle,
+          border: Border.all(color: _pink, width: 1.6),
+        ),
+        child: dot,
+      ),
+      DayStatus.missed => Container(
+        width: _size,
+        height: _size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: s.isDark ? s.track : const Color(0xFFEDF1F7),
+          shape: BoxShape.circle,
+        ),
+        child: dot,
+      ),
+      DayStatus.future => Container(
+        width: _size,
+        height: _size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: s.card,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: s.isDark ? s.hairline : const Color(0xFFE9E6EE),
+          ),
+        ),
+        child: dot,
+      ),
+    };
   }
 }

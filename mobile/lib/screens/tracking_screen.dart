@@ -10,25 +10,67 @@ import 'package:mobile/models/recording_session_result.dart';
 import 'package:mobile/screens/activity_summary_screen.dart';
 import 'package:mobile/services/location_service.dart';
 import 'package:mobile/services/tracking_notifications.dart';
+import 'package:mobile/theme/app_colors.dart';
+import 'package:mobile/utils/map_tiles.dart';
 import 'package:mobile/widgets/stats_panel.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
-const String _kDarkTileUrl =
-    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+/// Akurasi (meter) yang dianggap "tepat": titik rute dicatat bila sebaik ini.
+const double _kGoodAccuracyMeters = 20;
 
-/// Minimum horizontal GPS movement to record a new point (meters).
-const double _kMinMoveMeters = 8;
+/// Titik dengan akurasi lebih buruk dari ini tidak dimasukkan ke rute.
+const double _kMaxAccuracyMeters = 30;
 
-/// Ignore fixes worse than this accuracy (meters).
-const double _kMaxAccuracyMeters = 12;
+/// Jarak minimum antar titik rute (meter), agar getaran GPS tidak terhitung.
+const double _kMinStepMeters = 3;
 
-/// Kecepatan GPS di bawah ini dianggap diam (m/s).
-const double _kMinSpeedMps = 0.3;
+/// Di bawah kecepatan ini (m/s) dan perpindahan < akurasi → dianggap diam.
+const double _kStillSpeedMps = 0.5;
 
-/// Kecepatan maksimum masuk akal (m/s), untuk menolak lompatan GPS.
-const double _kMaxPlausibleSpeedMps = 12.0;
+const _orange = AppPalette.orange;
+const _panel = Color(0xFF0F172A);
 
+/// Mode aktivitas: label, tipe API, ikon, langkah per meter, kcal per km,
+/// dan kecepatan maksimum masuk akal (m/s) untuk menolak lompatan GPS.
+typedef _Mode = ({
+  String label,
+  String api,
+  IconData icon,
+  double stride,
+  double kcalPerKm,
+  double maxSpeed,
+});
+
+const List<_Mode> _modes = [
+  (
+    label: 'Berlari',
+    api: 'running',
+    icon: Icons.directions_run_rounded,
+    stride: 1.0,
+    kcalPerKm: 60,
+    maxSpeed: 8,
+  ),
+  (
+    label: 'Berjalan',
+    api: 'walking',
+    icon: Icons.directions_walk_rounded,
+    stride: 0.72,
+    kcalPerKm: 45,
+    maxSpeed: 4,
+  ),
+  (
+    label: 'Bersepeda',
+    api: 'cycling',
+    icon: Icons.directions_bike_rounded,
+    stride: 0,
+    kcalPerKm: 25,
+    maxSpeed: 22,
+  ),
+];
+
+/// Tracking lari / jalan / sepeda ala Strava: peta OpenStreetMap, lokasi dari
+/// GPS perangkat (Android memakai Google Fused Location), dan tetap merekam
+/// saat layar mati lewat layanan latar depan + notifikasi tetap.
 class TrackingScreen extends StatefulWidget {
   const TrackingScreen({super.key});
 
@@ -38,497 +80,523 @@ class TrackingScreen extends StatefulWidget {
 
 class _TrackingScreenState extends State<TrackingScreen> {
   final MapController _mapController = MapController();
+  bool _mapReady = false;
+
+  /// Peta mengikuti posisi; mati bila pengguna menggeser peta.
+  bool _follow = true;
+
+  LocationAccess? _access;
+  String? _locationError;
+
+  Position? _fix;
+  LatLng? get _here =>
+      _fix == null ? null : LatLng(_fix!.latitude, _fix!.longitude);
+
+  StreamSubscription<Position>? _sub;
+  bool _subInBackgroundMode = false;
 
   final List<LatLng> _route = [];
-  LatLng? _lastLatLng;
-  DateTime? _lastFixTime; 
-
-  bool _hasLocationPermission = false;
-  /// True after first accurate fresh fix ([_initLocationFast] step 2).
-  bool _gpsReady = false;
-  bool _recording = false;
-  bool _hasStarted = false;
-
-  double _distanceKm = 0;
-  DateTime? _sessionStart;
-
-  /// Wall-clock recording segments (keeps correct elapsed when app is backgrounded).
-  DateTime? _recordingWallSegmentStart;
-  int _completedRecordingSeconds = 0;
-
-  /// Synced with start/stop of recording segments (per user spec).
-  final Stopwatch _stopwatch = Stopwatch();
-
-  StreamSubscription<Position>? _positionSubscription;
-
-  /// Drives UI refresh every second while recording.
-  Timer? _uiTickTimer;
-
-  /// Updates Android notification every 5s while recording.
-  Timer? _notificationUpdateTimer;
+  Position? _lastRecorded;
+  double _distanceM = 0;
 
   int _modeIndex = 0;
+  _Mode get _mode => _modes[_modeIndex];
 
-  static const _apiTypes = ['running', 'walking', 'cycling'];
-  static const _labels = ['Berlari', 'Berjalan', 'Bersepeda'];
-  /// Default map center when no position yet (Batam, Indonesia).
-  static const _fallbackCenter = LatLng(1.1301, 104.0529);
-  static const _followZoom = 16.0;
+  bool _hasStarted = false;
+  bool _recording = false;
+  DateTime? _sessionStart;
+  DateTime? _segmentStart;
+  int _completedSeconds = 0;
 
-  LocationSettings get _positionStreamSettings {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-        intervalDuration: const Duration(seconds: 3),
-      );
-    }
-    return const LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: 5,
-    );
-  }
+  Timer? _uiTicker;
+  Timer? _notifTicker;
+  Timer? _retryTimer;
+
+  static const _fallbackCenter = LatLng(1.1301, 104.0529); // Batam
+  static const _followZoom = 17.0;
+
+  // ── Waktu & statistik ────────────────────────────────────────
 
   int get _elapsedSeconds {
-    var sec = _completedRecordingSeconds;
-    if (_recording && _recordingWallSegmentStart != null) {
-      sec += DateTime.now().difference(_recordingWallSegmentStart!).inSeconds;
+    var sec = _completedSeconds;
+    if (_recording && _segmentStart != null) {
+      sec += DateTime.now().difference(_segmentStart!).inSeconds;
     }
     return sec;
   }
 
+  double get _distanceKm => _distanceM / 1000;
+
+  int get _steps => _mode.stride <= 0 ? 0 : (_distanceM / _mode.stride).round();
+
+  int get _calories => (_distanceKm * _mode.kcalPerKm).round();
+
+  String _timeText() {
+    final t = _elapsedSeconds;
+    final h = t ~/ 3600;
+    final m = (t % 3600) ~/ 60;
+    final s = t % 60;
+    final mm = m.toString().padLeft(2, '0');
+    final ss = s.toString().padLeft(2, '0');
+    return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
+  }
+
+  String _distanceText() {
+    final f = NumberFormat.decimalPattern('id_ID')
+      ..minimumFractionDigits = 2
+      ..maximumFractionDigits = 2;
+    return f.format(_distanceKm);
+  }
+
+  String _paceText() {
+    if (_distanceKm < 0.01 || _elapsedSeconds == 0) return '--:--';
+    final pace = (_elapsedSeconds / 60.0) / _distanceKm;
+    if (pace > 99) return '--:--';
+    final pm = pace.floor();
+    final ps = ((pace - pm) * 60).round().clamp(0, 59);
+    return '$pm:${ps.toString().padLeft(2, '0')}';
+  }
+
+  String _speedText() {
+    if (_elapsedSeconds == 0) return '0,0';
+    final kmh = _distanceKm / (_elapsedSeconds / 3600);
+    return NumberFormat('0.0', 'id_ID').format(kmh);
+  }
+
+  String _stepsText() => NumberFormat.decimalPattern('id_ID').format(_steps);
+
+  // ── Siklus hidup ─────────────────────────────────────────────
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _initLocationFast();
-    });
-  }
-
-  void _safeMoveMap(LatLng center, {double zoom = _followZoom}) {
-    try {
-      _mapController.move(center, zoom);
-    } catch (e, st) {
-      debugPrint('TrackingScreen._safeMoveMap: $e\n$st');
-    }
-  }
-
-  /// Fast map: last known immediately, then fresh fix with [LocationAccuracy.bestForNavigation].
-  Future<void> _initLocationFast() async {
-    await LocationService.requestTrackingPermissions();
-    final ok = await LocationService.ensureLocationReady();
-    if (!mounted) return;
-    setState(() {
-      _hasLocationPermission = ok;
-      if (!ok) _gpsReady = false;
-    });
-    if (!ok) return;
-
-    setState(() => _gpsReady = false);
-
-    Position? lastKnown;
-    try {
-      lastKnown = await Geolocator.getLastKnownPosition();
-      if (lastKnown != null && mounted) {
-        final ll = LatLng(lastKnown.latitude, lastKnown.longitude);
-        setState(() {
-          _lastLatLng = ll;
-          _route
-            ..clear()
-            ..add(ll);
-        });
-        _safeMoveMap(ll);
-      }
-
-      final fresh = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.bestForNavigation,
-          timeLimit: Duration(seconds: 10),
-        ),
-      );
-      if (!mounted) return;
-
-      final ll = LatLng(fresh.latitude, fresh.longitude);
-      setState(() {
-        _lastLatLng = ll;
-        _route
-          ..clear()
-          ..add(ll);
-        _gpsReady = true;
-      });
-      _safeMoveMap(ll);
-    } on TimeoutException catch (e) {
-      debugPrint('TrackingScreen._initLocationFast timeout: $e');
-      if (!mounted) return;
-      if (lastKnown != null) {
-        setState(() => _gpsReady = true);
-      }
-    } catch (e, st) {
-      debugPrint('TrackingScreen._initLocationFast: $e\n$st');
-      if (!mounted) return;
-      if (lastKnown != null) {
-        setState(() => _gpsReady = true);
-      }
-    }
-  }
-
-  Future<bool> _ensureLocationForRecording() async {
-    final phOk = await LocationService.requestTrackingPermissions();
-    if (!phOk) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Izin lokasi diperlukan')),
-        );
-      }
-      return false;
-    }
-
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.deniedForever) {
-      if (mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Izin lokasi'),
-            content: const Text(
-              'Izin lokasi ditolak permanen. Buka Pengaturan untuk mengaktifkannya.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Batal'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  Geolocator.openAppSettings();
-                },
-                child: const Text('Buka Pengaturan'),
-              ),
-            ],
-          ),
-        );
-      }
-      return false;
-    }
-    if (permission == LocationPermission.denied) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Izin lokasi ditolak')),
-        );
-      }
-      return false;
-    }
-
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Layanan lokasi nonaktif')),
-        );
-      }
-      return false;
-    }
-
-    if (mounted) setState(() => _hasLocationPermission = true);
-    return true;
-  }
-
-  void _beginRecordingSegment() {
-    _recordingWallSegmentStart = DateTime.now();
-    _stopwatch.start();
-  }
-
-  void _endRecordingSegment() {
-    _stopwatch.stop();
-    if (_recordingWallSegmentStart != null) {
-      _completedRecordingSeconds +=
-          DateTime.now().difference(_recordingWallSegmentStart!).inSeconds;
-      _recordingWallSegmentStart = null;
-    }
-  }
-
-  Future<void> _requestPostNotificationsIfNeeded() async {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      final status = await Permission.notification.request();
-      debugPrint('notification permission: $status');
-    }
-  }
-
-  String _trackingNotificationBody() {
-    return '⏱ ${_timeText()} | 📍 ${_distanceText()} km | ⚡ ${_paceText()} /km';
-  }
-
-  Future<void> _showTrackingNotification() async {
-    await TrackingNotifications.showOrUpdate(
-      title: 'IbuSehat - Sedang Tracking',
-      body: _trackingNotificationBody(),
-    );
-  }
-
-  Future<void> _startTracking() async {
-    try {
-      await _positionSubscription?.cancel();
-      _positionSubscription = null;
-      _uiTickTimer?.cancel();
-      _notificationUpdateTimer?.cancel();
-
-      await WakelockPlus.enable();
-      await _requestPostNotificationsIfNeeded();
-      await _showTrackingNotification();
-
-      _notificationUpdateTimer =
-          Timer.periodic(const Duration(seconds: 5), (_) async {
-        if (!_recording || !mounted) return;
-        await TrackingNotifications.showOrUpdate(
-          title: 'IbuSehat - Sedang Tracking',
-          body: _trackingNotificationBody(),
-        );
-      });
-
-      _uiTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted || !_recording) return;
-        setState(() {});
-      });
-
-      _positionSubscription =
-          Geolocator.getPositionStream(locationSettings: _positionStreamSettings)
-              .listen(
-        (position) {
-          if (!_recording || !mounted) return;
-          _tryAppendGpsReading(position);
-        },
-        onError: (Object e) => debugPrint('Position stream error: $e'),
-      );
-    } catch (e, stackTrace) {
-      debugPrint('START TRACKING ERROR: $e');
-      debugPrint('STACK TRACE: $stackTrace');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
-      }
-    }
-  }
-
-  Future<void> _stopTrackingTimers() async {
-    await _positionSubscription?.cancel();
-    _positionSubscription = null;
-    _uiTickTimer?.cancel();
-    _uiTickTimer = null;
-    _notificationUpdateTimer?.cancel();
-    _notificationUpdateTimer = null;
-    await TrackingNotifications.cancel();
-    try {
-      await WakelockPlus.disable();
-    } catch (e, st) {
-      debugPrint('WakelockPlus.disable: $e\n$st');
-    }
+    TrackingNotifications.screenActive = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prepareLocation());
   }
 
   @override
   void dispose() {
-    _uiTickTimer?.cancel();
-    _notificationUpdateTimer?.cancel();
-    unawaited(_positionSubscription?.cancel());
+    TrackingNotifications.screenActive = false;
+    _uiTicker?.cancel();
+    _notifTicker?.cancel();
+    _retryTimer?.cancel();
+    unawaited(_sub?.cancel());
     unawaited(TrackingNotifications.cancel());
-    unawaited(WakelockPlus.disable());
+    unawaited(WakelockPlus.disable().catchError((_) {}));
     _mapController.dispose();
     super.dispose();
   }
 
-  void _tryAppendGpsReading(Position position) {
-    if (!_recording) return;
-    if (position.accuracy > _kMaxAccuracyMeters) return;
+  // ── Lokasi ───────────────────────────────────────────────────
 
-    final lat = position.latitude;
-    final lng = position.longitude;
-    if (!lat.isFinite || !lng.isFinite) return;
-
-    final now = DateTime.now();
-
-    if (_lastLatLng != null) {
-      final meters = Geolocator.distanceBetween(
-        _lastLatLng!.latitude,
-        _lastLatLng!.longitude,
-        lat,
-        lng,
-      );
-
-      final dynamicThreshold = _kMinMoveMeters + position.accuracy;
-      if (meters < dynamicThreshold) return;
-
-      if (position.speed >= 0 && position.speed < _kMinSpeedMps) {
-        return;
-      }
-
-      if (_lastFixTime != null) {
-        final dtSeconds = now.difference(_lastFixTime!).inMilliseconds / 1000.0;
-        if (dtSeconds > 0) {
-          final impliedSpeed = meters / dtSeconds;
-          if (impliedSpeed > _kMaxPlausibleSpeedMps) return;
-        }
-      }
-    }
-
-    final point = LatLng(lat, lng);
-    if (_route.isNotEmpty) {
-      final prev = _route.last;
-      _distanceKm += LocationService.haversineKm(
-        prev.latitude,
-        prev.longitude,
-        lat,
-        lng,
-      );
-    }
+  /// Minta izin (dialog sistem / browser), lalu mulai membaca GPS.
+  Future<void> _prepareLocation() async {
     setState(() {
-      _route.add(point);
-      _lastLatLng = point;
+      _access = null;
+      _locationError = null;
     });
-    _lastFixTime = now;
-    _safeMoveMap(point);
+
+    LocationAccess access;
+    try {
+      access = await LocationService.requestAccess();
+    } catch (e) {
+      debugPrint('TrackingScreen.requestAccess: $e');
+      access = LocationAccess.denied;
+    }
+    if (!mounted) return;
+    setState(() {
+      _access = access;
+      _locationError = switch (access) {
+        LocationAccess.granted => null,
+        LocationAccess.serviceOff => 'GPS mati. Ketuk untuk menyalakan',
+        LocationAccess.denied => 'Izin lokasi ditolak. Ketuk untuk izinkan',
+        LocationAccess.deniedForever =>
+          'Izin lokasi diblokir. Ketuk untuk buka pengaturan',
+      };
+    });
+    if (access != LocationAccess.granted) return;
+
+    // Posisi terakhir yang tersimpan muncul lebih dulu (tidak ada di web).
+    if (!kIsWeb) {
+      try {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null && mounted && _fix == null) _onPosition(last);
+      } catch (e) {
+        debugPrint('TrackingScreen.lastKnown: $e');
+      }
+    }
+
+    await _listen(background: _hasStarted);
+
+    // Satu pembacaan langsung agar tidak menunggu event stream pertama.
+    try {
+      final now = await Geolocator.getCurrentPosition(
+        locationSettings: _settings(background: false),
+      ).timeout(const Duration(seconds: 20));
+      if (mounted) _onPosition(now);
+    } catch (e) {
+      debugPrint('TrackingScreen.currentPosition: $e');
+      if (mounted && _fix == null) {
+        setState(
+          () => _locationError =
+              'Lokasi belum ditemukan. Pastikan GPS aktif lalu ketuk untuk coba lagi',
+        );
+      }
+    }
   }
+
+  Future<void> _onSignalTap() async {
+    if (_access == LocationAccess.deniedForever) {
+      await Geolocator.openAppSettings();
+    } else if (_access == LocationAccess.serviceOff && !kIsWeb) {
+      await Geolocator.openLocationSettings();
+    }
+    await _prepareLocation();
+  }
+
+  LocationSettings _settings({required bool background}) {
+    if (kIsWeb) {
+      return WebSettings(
+        accuracy: LocationAccuracy.best,
+        maximumAge: Duration.zero,
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 1),
+        // Layanan latar depan: tracking tetap jalan saat layar mati.
+        foregroundNotificationConfig: background
+            ? const ForegroundNotificationConfig(
+                notificationTitle: 'IbuSehat sedang melacak aktivitas',
+                notificationText: 'Waktu, jarak, dan langkah diperbarui…',
+                notificationChannelName: TrackingNotifications.channelName,
+                setOngoing: true,
+                enableWakeLock: true,
+              )
+            : null,
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        activityType: ActivityType.fitness,
+        distanceFilter: 0,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: background,
+        showBackgroundLocationIndicator: background,
+      );
+    }
+    return const LocationSettings(accuracy: LocationAccuracy.best);
+  }
+
+  /// Mulai (ulang) aliran posisi. [background] menyalakan layanan latar
+  /// depan agar GPS tetap terbaca saat aplikasi tidak terlihat.
+  Future<void> _listen({required bool background}) async {
+    if (_sub != null && _subInBackgroundMode == background) return;
+    await _sub?.cancel();
+    _subInBackgroundMode = background;
+    _sub =
+        Geolocator.getPositionStream(
+          locationSettings: _settings(background: background),
+        ).listen(
+          _onPosition,
+          onError: (Object e) {
+            debugPrint('TrackingScreen position stream: $e');
+            if (!mounted) return;
+            setState(
+              () =>
+                  _locationError = 'Sinyal lokasi terputus, menyambung ulang…',
+            );
+            // Sambung ulang otomatis (mis. sinyal hilang sebentar di gedung).
+            final wasBackground = _subInBackgroundMode;
+            unawaited(_sub?.cancel());
+            _sub = null;
+            _retryTimer?.cancel();
+            _retryTimer = Timer(const Duration(seconds: 3), () {
+              if (mounted && _access == LocationAccess.granted) {
+                _listen(background: wasBackground);
+              }
+            });
+          },
+        );
+  }
+
+  void _onPosition(Position p) {
+    if (!mounted || !p.latitude.isFinite || !p.longitude.isFinite) return;
+    final first = _fix == null;
+    setState(() {
+      _fix = p;
+      _locationError = null;
+      if (_recording) _appendIfValid(p);
+    });
+    // Lokasi pertama: dekatkan peta ke posisi pengguna.
+    if (first) {
+      _moveMap(LatLng(p.latitude, p.longitude), zoom: _followZoom);
+    } else if (_follow) {
+      _moveMap(LatLng(p.latitude, p.longitude));
+    }
+  }
+
+  /// Saring titik GPS agar jarak tepat: buang yang tidak akurat, getaran
+  /// saat diam, dan lompatan yang terlalu cepat untuk mode ini.
+  void _appendIfValid(Position p) {
+    if (p.accuracy > _kMaxAccuracyMeters) return;
+    final point = LatLng(p.latitude, p.longitude);
+    final last = _lastRecorded;
+    if (last == null) {
+      _route.add(point);
+      _lastRecorded = p;
+      return;
+    }
+
+    final meters = Geolocator.distanceBetween(
+      last.latitude,
+      last.longitude,
+      p.latitude,
+      p.longitude,
+    );
+    final minStep = _kMinStepMeters > p.accuracy * 0.5
+        ? _kMinStepMeters
+        : p.accuracy * 0.5;
+    if (meters < minStep) return;
+    if (p.speed > 0 && p.speed < _kStillSpeedMps && meters < p.accuracy) {
+      return; // diam di tempat, hanya getaran GPS
+    }
+
+    final dt = p.timestamp.difference(last.timestamp).inMilliseconds / 1000;
+    if (dt > 0 && meters / dt > _mode.maxSpeed) return; // lompatan GPS
+
+    _distanceM += meters;
+    _route.add(point);
+    _lastRecorded = p;
+  }
+
+  void _moveMap(LatLng center, {double? zoom}) {
+    if (!_mapReady) return;
+    try {
+      _mapController.move(center, zoom ?? _mapController.camera.zoom);
+    } catch (e) {
+      debugPrint('TrackingScreen._moveMap: $e');
+    }
+  }
+
+  void _recenter() {
+    final here = _here;
+    setState(() => _follow = true);
+    if (here != null) _moveMap(here, zoom: _followZoom);
+  }
+
+  GpsSignal get _signal {
+    if (_locationError != null && _fix == null) return GpsSignal.error;
+    if (_access != LocationAccess.granted && _access != null) {
+      return GpsSignal.error;
+    }
+    if (_fix == null) return GpsSignal.searching;
+    return _fix!.accuracy <= _kGoodAccuracyMeters
+        ? GpsSignal.good
+        : GpsSignal.weak;
+  }
+
+  String get _signalText {
+    final acc = _fix == null ? null : '±${_fix!.accuracy.round()} m';
+    return switch (_signal) {
+      GpsSignal.error => _locationError ?? 'Lokasi tidak tersedia',
+      GpsSignal.searching =>
+        _access == null ? 'Meminta izin lokasi…' : 'Mencari sinyal GPS…',
+      GpsSignal.weak => 'Sinyal GPS lemah ($acc) · tunggu sebentar',
+      GpsSignal.good => 'GPS akurat ($acc) · siap',
+    };
+  }
+
+  // ── Rekam ────────────────────────────────────────────────────
 
   Future<void> _onPlayPause() async {
-    try {
-      if (!_hasLocationPermission || _lastLatLng == null) {
-        await _initLocationFast();
-      }
-
-      final locOk = await _ensureLocationForRecording();
-      if (!locOk) return;
-
-      if (_lastLatLng == null) {
-        await _initLocationFast();
-      }
-      if (_lastLatLng == null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Menunggu sinyal GPS…')),
-        );
-        return;
-      }
-
-      if (!_hasStarted) {
-        _sessionStart = DateTime.now();
-        _completedRecordingSeconds = 0;
-        _stopwatch.reset();
-        setState(() {
-          _hasStarted = true;
-          _recording = true;
-        });
-        _beginRecordingSegment();
-        await _startTracking();
-        return;
-      }
-
-      if (_recording) {
-        _endRecordingSegment();
-        setState(() => _recording = false);
-        await _stopTrackingTimers();
-      } else {
-        setState(() => _recording = true);
-        _beginRecordingSegment();
-        await _startTracking();
-      }
-    } catch (e, st) {
-      debugPrint('_onPlayPause: $e\n$st');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memulai tracking: $e')),
-        );
-      }
+    if (!_hasStarted) {
+      await _start();
+    } else if (_recording) {
+      _pause();
+    } else {
+      _resume();
     }
   }
 
-  void _confirmFinishDialog() {
-    showDialog<void>(
+  Future<void> _start() async {
+    if (_fix == null) {
+      _snack('Menunggu sinyal GPS…');
+      if (_access != LocationAccess.granted) await _prepareLocation();
+      return;
+    }
+    // Agar titik awal tepat sasaran, sarankan menunggu sinyal akurat.
+    if (_fix!.accuracy > _kGoodAccuracyMeters) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Sinyal GPS masih lemah'),
+          content: Text(
+            'Akurasi saat ini ±${_fix!.accuracy.round()} m. Tunggu beberapa '
+            'detik di area terbuka agar rute dan jarak lebih tepat.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Tunggu'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(backgroundColor: _orange),
+              child: const Text('Mulai saja'),
+            ),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+    }
+
+    await LocationService.requestTrackingNotificationPermission();
+    if (!mounted) return;
+
+    setState(() {
+      _hasStarted = true;
+      _recording = true;
+      _sessionStart = DateTime.now();
+      _segmentStart = DateTime.now();
+      _completedSeconds = 0;
+      _distanceM = 0;
+      _route.clear();
+      _lastRecorded = null;
+      _follow = true;
+      // Titik awal selalu dicatat (walau akurasi masih lemah) agar rute
+      // punya posisi mulai.
+      _route.add(LatLng(_fix!.latitude, _fix!.longitude));
+      _lastRecorded = _fix;
+    });
+
+    unawaited(WakelockPlus.enable().catchError((_) {}));
+    await _listen(background: true);
+    _startTickers();
+    unawaited(_updateNotification());
+  }
+
+  void _pause() {
+    setState(() {
+      if (_segmentStart != null) {
+        _completedSeconds += DateTime.now()
+            .difference(_segmentStart!)
+            .inSeconds;
+      }
+      _segmentStart = null;
+      _recording = false;
+    });
+    unawaited(_updateNotification());
+  }
+
+  void _resume() {
+    setState(() {
+      _recording = true;
+      _segmentStart = DateTime.now();
+      // Jangan menghitung jarak selama jeda.
+      _lastRecorded = null;
+    });
+    unawaited(_updateNotification());
+  }
+
+  void _startTickers() {
+    _uiTicker?.cancel();
+    _uiTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _recording) setState(() {});
+    });
+    _notifTicker?.cancel();
+    _notifTicker = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _updateNotification(),
+    );
+  }
+
+  Future<void> _updateNotification() async {
+    if (!_hasStarted) return;
+    final parts = <String>[
+      '⏱ ${_timeText()}',
+      '📍 ${_distanceText()} km',
+      if (_mode.stride > 0) '👣 ${_stepsText()} langkah',
+      if (_mode.stride > 0)
+        '⚡ ${_paceText()} /km'
+      else
+        '🚴 ${_speedText()} km/j',
+    ];
+    await TrackingNotifications.showOrUpdate(
+      title: _recording
+          ? 'IbuSehat · ${_mode.label}'
+          : 'IbuSehat · ${_mode.label} (dijeda)',
+      body: parts.join('  ·  '),
+      elapsed: Duration(seconds: _elapsedSeconds),
+      running: _recording,
+    );
+  }
+
+  Future<void> _stopEverything() async {
+    _uiTicker?.cancel();
+    _notifTicker?.cancel();
+    await _sub?.cancel();
+    _sub = null;
+    await TrackingNotifications.cancel();
+    try {
+      await WakelockPlus.disable();
+    } catch (_) {}
+  }
+
+  Future<void> _confirmFinish() async {
+    final ok = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Akhiri Sesi?'),
-        content: const Text(
-          'Apakah kamu yakin ingin mengakhiri sesi ini?',
+      builder: (ctx) => AlertDialog(
+        title: const Text('Akhiri sesi?'),
+        content: Text(
+          'Waktu ${_timeText()} · jarak ${_distanceText()} km. '
+          'Sesi akan diakhiri dan ringkasannya ditampilkan.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Batal'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Lanjutkan'),
           ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              _finishSession();
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
             child: const Text('Selesai'),
           ),
         ],
       ),
     );
+    if (ok == true) await _finish();
   }
 
-  String _timeText() {
-    final total = _elapsedSeconds;
-    final m = total ~/ 60;
-    final s = total % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
+  Future<void> _finish() async {
+    if (_recording && _segmentStart != null) {
+      _completedSeconds += DateTime.now().difference(_segmentStart!).inSeconds;
+      _segmentStart = null;
+      _recording = false;
+    }
+    await _stopEverything();
 
-  String _paceText() {
-    if (_distanceKm < 0.0001 || _elapsedSeconds == 0) return '--:--';
-    final totalMin = _elapsedSeconds / 60.0;
-    final paceMinPerKm = totalMin / _distanceKm;
-    final pm = paceMinPerKm.floor();
-    final ps = ((paceMinPerKm - pm) * 60).round().clamp(0, 59);
-    return '$pm:${ps.toString().padLeft(2, '0')}';
-  }
-
-  String _paceForApi() {
-    final t = _paceText();
-    return t == '--:--' ? '0:00' : t;
-  }
-
-  String _distanceText() {
-    final f = NumberFormat.decimalPattern('id_ID');
-    f.minimumFractionDigits = 2;
-    f.maximumFractionDigits = 2;
-    return f.format(_distanceKm);
-  }
-
-  int _calories() {
-    return (_distanceKm * 60).round();
-  }
-
-  Future<void> _finishSession() async {
-    final durationSeconds = _elapsedSeconds;
-
-    await _positionSubscription?.cancel();
-    _positionSubscription = null;
-    _uiTickTimer?.cancel();
-    _uiTickTimer = null;
-    _notificationUpdateTimer?.cancel();
-    _notificationUpdateTimer = null;
-    _endRecordingSegment();
-    await TrackingNotifications.cancel();
-    try {
-      await WakelockPlus.disable();
-    } catch (e, st) {
-      debugPrint('WakelockPlus.disable: $e\n$st');
+    // Pastikan rute punya titik terakhir (posisi saat selesai).
+    final last = _fix;
+    if (last != null) {
+      final end = LatLng(last.latitude, last.longitude);
+      if (_route.isEmpty || _route.last != end) _route.add(end);
     }
 
     final ended = DateTime.now();
-    final started = _sessionStart ?? ended;
+    final pace = _paceText();
     final result = RecordingSessionResult(
-      apiType: _apiTypes[_modeIndex],
+      apiType: _mode.api,
       route: List<LatLng>.from(_route),
-      durationSeconds: durationSeconds,
+      durationSeconds: _completedSeconds,
       distanceKm: _distanceKm,
-      calories: _calories(),
-      startedAt: started,
+      calories: _calories,
+      startedAt: _sessionStart ?? ended,
       endedAt: ended,
-      paceDisplay: _paceForApi(),
+      paceDisplay: pace == '--:--' ? '0:00' : pace,
     );
 
     if (!mounted) return;
@@ -539,356 +607,391 @@ class _TrackingScreenState extends State<TrackingScreen> {
     );
   }
 
-  IconData _modeIcon() {
-    switch (_modeIndex) {
-      case 1:
-        return Icons.directions_walk;
-      case 2:
-        return Icons.directions_bike;
-      default:
-        return Icons.directions_run;
+  /// Keluar saat sesi berjalan: tanyakan dulu agar sesi tidak hilang.
+  Future<void> _onBack() async {
+    if (!_hasStarted) {
+      Navigator.of(context).pop();
+      return;
     }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final gpsStripReady = _hasLocationPermission && _gpsReady;
-    final mapCenter = _lastLatLng ?? _fallbackCenter;
-    final playPauseEnabled = _hasStarted || _gpsReady;
-    final bottomPad = MediaQuery.paddingOf(context).bottom + 16;
-
-    return Scaffold(
-      body: Column(
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    backgroundColor: const Color(0xFF111827),
-                    initialCenter: mapCenter,
-                    initialZoom: 15,
-                    onMapReady: () {
-                      if (_lastLatLng != null) {
-                        _safeMoveMap(_lastLatLng!);
-                      }
-                    },
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate: _kDarkTileUrl,
-                      subdomains: const ['a', 'b', 'c', 'd'],
-                      userAgentPackageName: 'com.ibusehat.app',
-                      retinaMode:
-                          MediaQuery.devicePixelRatioOf(context) > 1.0,
-                    ),
-                    if (_route.length >= 2)
-                      PolylineLayer(
-                        polylines: [
-                          Polyline(
-                            points: List<LatLng>.from(_route),
-                            strokeWidth: 5,
-                            color: const Color(0xFFFF6B00),
-                          ),
-                        ],
-                      ),
-                    if (_lastLatLng != null)
-                      MarkerLayer(
-                        markers: [
-                          Marker(
-                            point: _lastLatLng!,
-                            width: 22,
-                            height: 22,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Colors.blue,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 2,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(
-                                      alpha: 0.35,
-                                    ),
-                                    blurRadius: 4,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                if (_hasLocationPermission && !_gpsReady)
-                  IgnorePointer(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const CircularProgressIndicator(
-                              color: Colors.orange,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Mencari lokasi...',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.95),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                SafeArea(
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Material(
-                        color: Colors.black54,
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => Navigator.of(context).pop(),
-                          child: const Padding(
-                            padding: EdgeInsets.all(10),
-                            child: Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              color: Colors.white,
-                              size: 28,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari tracking?'),
+        content: const Text(
+          'Sesi yang sedang berjalan belum disimpan. Akhiri sesi dulu untuk '
+          'menyimpannya, atau keluar tanpa menyimpan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tetap di sini'),
           ),
-          SafeArea(
-            top: false,
-            child: Material(
-              color: const Color(0xFF0F172A),
-              elevation: 8,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.only(bottom: bottomPad),
-                child: Container(
-                  width: double.infinity,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF0F172A),
-                    borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(20)),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      StatsPanel(
-                        gpsAcquired: gpsStripReady,
-                        timeText: _timeText(),
-                        paceText: _paceText(),
-                        distanceText: _distanceText(),
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Material(
-                                  color: const Color(0xFF422006),
-                                  shape: const CircleBorder(),
-                                  child: InkWell(
-                                    customBorder: const CircleBorder(),
-                                    onTap: () {
-                                      setState(() {
-                                        _modeIndex = (_modeIndex + 1) % 3;
-                                      });
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(12),
-                                      child: Icon(
-                                        _modeIcon(),
-                                        color: const Color(0xFFFFA726),
-                                        size: 24,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  _labels[_modeIndex],
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                Tooltip(
-                                  message: playPauseEnabled
-                                      ? ((_hasStarted && _recording)
-                                          ? 'Jeda'
-                                          : 'Mulai')
-                                      : 'Menunggu GPS...',
-                                  child: Opacity(
-                                    opacity: playPauseEnabled ? 1 : 0.45,
-                                    child: GestureDetector(
-                                      onTap: playPauseEnabled
-                                          ? _onPlayPause
-                                          : null,
-                                      child: Container(
-                                        width: 64,
-                                        height: 64,
-                                        decoration: const BoxDecoration(
-                                          color: Color(0xFFFF6B35),
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Icon(
-                                          (!_hasStarted || !_recording)
-                                              ? Icons.play_arrow_rounded
-                                              : Icons.pause_rounded,
-                                          color: Colors.white,
-                                          size: 38,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  (!_hasStarted || !_recording)
-                                      ? 'Mulai'
-                                      : 'Jeda',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Color(0xFFFF6B35),
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: _hasStarted
-                                ? Column(
-                                    children: [
-                                      Material(
-                                        color: Colors.red.shade700,
-                                        shape: const CircleBorder(),
-                                        child: InkWell(
-                                          customBorder: const CircleBorder(),
-                                          onTap: _confirmFinishDialog,
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(12),
-                                            child: Icon(
-                                              Icons.stop_rounded,
-                                              color: Colors.white,
-                                              size: 24,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Selesai',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: Colors.red.shade200,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                : Column(
-                                    children: [
-                                      Material(
-                                        color: const Color(0xFF1E293B),
-                                        shape: const CircleBorder(),
-                                        child: InkWell(
-                                          customBorder: const CircleBorder(),
-                                          onTap: () {
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'Tambah rute — segera hadir',
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                          child: const Padding(
-                                            padding: EdgeInsets.all(12),
-                                            child: Icon(
-                                              Icons.route,
-                                              color: Colors.white70,
-                                              size: 22,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      const Text(
-                                        'Tambah Rute',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: Colors.white70,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              'Keluar tanpa simpan',
+              style: TextStyle(color: Colors.red.shade700),
             ),
           ),
         ],
       ),
+    );
+    if (leave != true || !mounted) return;
+    await _stopEverything();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  // ── Tampilan ─────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final here = _here;
+    final canStart = _hasStarted || here != null;
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 16;
+
+    return PopScope(
+      canPop: !_hasStarted,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
+      },
+      child: Scaffold(
+        backgroundColor: _panel,
+        body: Column(
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  FlutterMap(
+                    mapController: _mapController,
+                    options: MapOptions(
+                      backgroundColor: const Color(0xFFE8E4DC),
+                      initialCenter: here ?? _fallbackCenter,
+                      initialZoom: here == null ? 13 : _followZoom,
+                      maxZoom: 19,
+                      onMapReady: () {
+                        _mapReady = true;
+                        if (_here != null) _moveMap(_here!, zoom: _followZoom);
+                      },
+                      onPositionChanged: (_, hasGesture) {
+                        if (hasGesture && _follow) {
+                          setState(() => _follow = false);
+                        }
+                      },
+                    ),
+                    children: [
+                      osmTileLayer(),
+                      if (here != null && _fix!.accuracy > 0)
+                        CircleLayer(
+                          circles: [
+                            CircleMarker(
+                              point: here,
+                              radius: _fix!.accuracy,
+                              useRadiusInMeter: true,
+                              color: AppPalette.sky.withValues(alpha: 0.15),
+                              borderColor: AppPalette.sky.withValues(
+                                alpha: 0.4,
+                              ),
+                              borderStrokeWidth: 1,
+                            ),
+                          ],
+                        ),
+                      if (_route.length >= 2)
+                        PolylineLayer(
+                          polylines: [
+                            Polyline(
+                              points: List<LatLng>.from(_route),
+                              strokeWidth: 6,
+                              color: _orange,
+                              borderStrokeWidth: 1.5,
+                              borderColor: Colors.white,
+                            ),
+                          ],
+                        ),
+                      MarkerLayer(
+                        markers: [
+                          if (_route.isNotEmpty)
+                            Marker(
+                              point: _route.first,
+                              width: 16,
+                              height: 16,
+                              child: _dot(AppPalette.green, 16),
+                            ),
+                          if (here != null)
+                            Marker(
+                              point: here,
+                              width: 22,
+                              height: 22,
+                              child: _dot(AppPalette.skyStrong, 22),
+                            ),
+                        ],
+                      ),
+                      osmAttribution(),
+                    ],
+                  ),
+                  SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _MapButton(
+                            icon: Icons.keyboard_arrow_down_rounded,
+                            tooltip: 'Kembali',
+                            onTap: _onBack,
+                          ),
+                          const Spacer(),
+                          _MapButton(
+                            icon: _follow
+                                ? Icons.my_location_rounded
+                                : Icons.location_searching_rounded,
+                            tooltip: 'Pusatkan ke lokasi saya',
+                            onTap: here == null ? null : _recenter,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                color: _panel,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              padding: EdgeInsets.fromLTRB(14, 12, 14, bottomPad),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  StatsPanel(
+                    signal: _signal,
+                    signalText: _signalText,
+                    onSignalTap: _signal == GpsSignal.error
+                        ? _onSignalTap
+                        : null,
+                    stats: [
+                      (_timeText(), 'Waktu'),
+                      (_distanceText(), 'Jarak (km)'),
+                      if (_mode.stride > 0) ...[
+                        (_stepsText(), 'Langkah'),
+                        (_paceText(), 'Pace (/km)'),
+                      ] else
+                        (_speedText(), 'Kecepatan (km/j)'),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _RoundAction(
+                          icon: _mode.icon,
+                          label: _mode.label,
+                          color: _orange,
+                          background: const Color(0xFF422006),
+                          // Mode dikunci setelah sesi dimulai.
+                          onTap: _hasStarted
+                              ? null
+                              : () => setState(
+                                  () => _modeIndex =
+                                      (_modeIndex + 1) % _modes.length,
+                                ),
+                        ),
+                      ),
+                      Expanded(
+                        child: _PlayButton(
+                          recording: _recording,
+                          enabled: canStart,
+                          label: !_hasStarted
+                              ? 'Mulai'
+                              : (_recording ? 'Jeda' : 'Lanjut'),
+                          onTap: _onPlayPause,
+                        ),
+                      ),
+                      Expanded(
+                        child: _hasStarted
+                            ? _RoundAction(
+                                icon: Icons.stop_rounded,
+                                label: 'Selesai',
+                                color: Colors.white,
+                                labelColor: Colors.red.shade200,
+                                background: Colors.red.shade700,
+                                onTap: _confirmFinish,
+                              )
+                            : _RoundAction(
+                                icon: Icons.my_location_rounded,
+                                label: 'Lokasi Saya',
+                                color: Colors.white70,
+                                background: const Color(0xFF1E293B),
+                                onTap: here == null ? null : _recenter,
+                              ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dot(Color color, double size) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 2.5),
+      boxShadow: [
+        BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 4),
+      ],
+    ),
+  );
+}
+
+class _MapButton extends StatelessWidget {
+  const _MapButton({required this.icon, required this.tooltip, this.onTap});
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.white,
+        shape: const CircleBorder(),
+        elevation: 3,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Icon(
+              icon,
+              size: 26,
+              color: onTap == null ? Colors.black26 : const Color(0xFF17161C),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.background,
+    this.labelColor,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final Color background;
+  final Color? labelColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: onTap == null ? 0.55 : 1,
+      child: Column(
+        children: [
+          Material(
+            color: background,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Icon(icon, color: color, size: 24),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: labelColor ?? Colors.white70,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlayButton extends StatelessWidget {
+  const _PlayButton({
+    required this.recording,
+    required this.enabled,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool recording;
+  final bool enabled;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: Material(
+            color: _orange,
+            shape: const CircleBorder(),
+            elevation: 4,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: enabled ? onTap : null,
+              child: SizedBox(
+                width: 68,
+                height: 68,
+                child: Icon(
+                  recording ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 40,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          style: const TextStyle(
+            color: _orange,
+            fontWeight: FontWeight.w800,
+            fontSize: 12.5,
+          ),
+        ),
+      ],
     );
   }
 }

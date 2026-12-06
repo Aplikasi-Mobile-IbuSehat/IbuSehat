@@ -16,7 +16,7 @@ class ExerciseListCard extends StatelessWidget {
   final VoidCallback onFavoriteToggle;
   final VoidCallback onDetail;
 
-  static const _purple = Color(0xFF7C3AED);
+  static const _purple = Color(0xFF7C5CE6);
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +85,7 @@ class ExerciseListCard extends StatelessWidget {
                       ),
                       child: Icon(
                         isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                        color: isFavorite ? const Color(0xFFE11D48) : Colors.grey.shade400,
+                        color: isFavorite ? const Color(0xFFE8487F) : Colors.grey.shade400,
                         size: 20,
                       ),
                     ),
@@ -211,7 +211,7 @@ class _ImagePlaceholder extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF7C3AED), Color(0xFF9B59B6)],
+          colors: [Color(0xFF7C5CE6), Color(0xFF7C5CE6)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -231,13 +231,13 @@ class _DifficultyBadge extends StatelessWidget {
   Color get _color {
     switch (difficulty) {
       case 'Pemula':
-        return const Color(0xFF16A34A);
+        return const Color(0xFF1E9E5A);
       case 'Menengah':
-        return const Color(0xFF2563EB);
+        return const Color(0xFF1479C9);
       case 'Berpengalaman':
-        return const Color(0xFFDC2626);
+        return const Color(0xFFD64545);
       default:
-        return const Color(0xFF7C3AED);
+        return const Color(0xFF7C5CE6);
     }
   }
 

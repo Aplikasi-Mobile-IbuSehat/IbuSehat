@@ -12,7 +12,7 @@ class WelcomeDialog extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.85, 
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -20,7 +20,12 @@ class WelcomeDialog extends StatelessWidget {
           children: [
             // BAGIAN HEADER
             Container(
-              padding: const EdgeInsets.only(left: 24, right: 24, top: 24, bottom: 20),
+              padding: const EdgeInsets.only(
+                left: 24,
+                right: 24,
+                top: 24,
+                bottom: 20,
+              ),
               decoration: const BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -41,14 +46,18 @@ class WelcomeDialog extends StatelessWidget {
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                             colors: [
-                              Color(0xFFA855F7), // purple-500
-                              Color(0xFFF472B6), // pink-400
+                              Color(0xFF8B5CF6), // purple-500
+                              Color(0xFFF27BA4), // pink-400
                             ],
                           ),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: const Center(
-                          child: Icon(Icons.favorite, color: Colors.white, size: 26),
+                          child: Icon(
+                            Icons.favorite,
+                            color: Colors.white,
+                            size: 26,
+                          ),
                         ),
                       ),
                       GestureDetector(
@@ -59,7 +68,11 @@ class WelcomeDialog extends StatelessWidget {
                             color: Color(0xFFF3F4F6), // gray-100
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.close, size: 20, color: Color(0xFF4B5563)), // gray-600
+                          child: const Icon(
+                            Icons.close,
+                            size: 20,
+                            color: Color(0xFF4B5563),
+                          ), // gray-600
                         ),
                       ),
                     ],
@@ -87,12 +100,8 @@ class WelcomeDialog extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(
-              color: Colors.grey.shade200,
-              thickness: 1,
-              height: 1,
-            ),
-            
+            Divider(color: Colors.grey.shade200, thickness: 1, height: 1),
+
             // BAGIAN KONTEN (SCROLLABLE LIST KARTU)
             Flexible(
               child: Padding(
@@ -107,31 +116,35 @@ class WelcomeDialog extends StatelessWidget {
                         iconColor: const Color(0xFF8B5CF6),
                         bgColor: const Color(0xFFF5F3FF),
                         title: 'Olahraga',
-                        description: 'Aktivitas fisik ringan membantu pemulihan pasca melahirkan. Mulai dengan gerakan sederhana dan tingkatkan intensitas secara bertahap.',
+                        description:
+                            'Aktivitas fisik ringan membantu pemulihan pasca melahirkan. Mulai dengan gerakan sederhana dan tingkatkan intensitas secara bertahap.',
                       ),
                       const SizedBox(height: 12),
                       _buildFeatureCard(
                         icon: Icons.restaurant_menu_rounded,
-                        iconColor: const Color(0xFFF43F5E),
+                        iconColor: const Color(0xFFE8487F),
                         bgColor: const Color(0xFFFFF1F2),
                         title: 'Nutrisi & Diet',
-                        description: 'Kebutuhan kalori harian sekitar 2300-2500 kkal untuk mendukung pemulihan dan menyusui. Fokus pada protein, zat besi, kalsium, dan hidrasi.',
+                        description:
+                            'Kebutuhan kalori harian sekitar 2300-2500 kkal untuk mendukung pemulihan dan menyusui. Fokus pada protein, zat besi, kalsium, dan hidrasi.',
                       ),
                       const SizedBox(height: 12),
                       _buildFeatureCard(
                         icon: Icons.spa_rounded,
-                        iconColor: const Color(0xFFD946EF),
+                        iconColor: const Color(0xFF7C5CE6),
                         bgColor: const Color(0xFFFDF4FF),
                         title: 'Perawatan Kulit',
-                        description: 'Perubahan hormon mempengaruhi kondisi kulit. Gunakan produk yang aman dan jaga kelembaban kulit Anda.',
+                        description:
+                            'Perubahan hormon mempengaruhi kondisi kulit. Gunakan produk yang aman dan jaga kelembaban kulit Anda.',
                       ),
                       const SizedBox(height: 12),
                       _buildFeatureCard(
                         icon: Icons.chat_bubble_outline_rounded,
-                        iconColor: const Color(0xFFF43F5E),
+                        iconColor: const Color(0xFFE8487F),
                         bgColor: const Color(0xFFFFF1F2),
                         title: 'Asisten Chatbot',
-                        description: 'Fitur untuk bertanya dan mendapat panduan berguna kapan saja. Konsultasi kesehatan Anda dengan mudah.',
+                        description:
+                            'Fitur untuk bertanya dan mendapat panduan berguna kapan saja. Konsultasi kesehatan Anda dengan mudah.',
                       ),
                       const SizedBox(height: 20),
                     ],
@@ -139,7 +152,7 @@ class WelcomeDialog extends StatelessWidget {
                 ),
               ),
             ),
-            
+
             // BAGIAN TOMBOL BAWAH
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -155,11 +168,11 @@ class WelcomeDialog extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: const Color(0xFF6366F1), // Warna ungu-biru solid dari gambar
+        color: const Color(0xFF8B5CF6), // Warna ungu-biru solid dari gambar
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF6366F1).withValues(alpha:0.3),
+            color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
             blurRadius: 10,
             offset: const Offset(0, 5),
           ),

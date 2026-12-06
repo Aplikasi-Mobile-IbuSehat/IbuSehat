@@ -14,6 +14,9 @@ use App\Http\Controllers\SleepController;
 use App\Http\Controllers\SleepLogController;
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\WorkoutProgramController;
+use App\Http\Controllers\WorkoutRoutineController;
+use App\Http\Controllers\WorkoutSessionController;
+use App\Http\Controllers\WorkoutTemplateController;
 use App\Http\Controllers\StreakController;
 use App\Http\Controllers\ProgressController;
 use App\Http\Controllers\WaterIntakeController;
@@ -36,6 +39,8 @@ Route::post('/auth/google', [AuthController::class, 'googleLogin']);
 // ─────────────────────────────────────────────
 Route::get('/workout-programs', [WorkoutProgramController::class, 'index']);
 Route::get('/workout-programs/{id}', [WorkoutProgramController::class, 'show']);
+Route::get('/workout-templates', [WorkoutTemplateController::class, 'index']);
+Route::get('/workout-exercises', [WorkoutTemplateController::class, 'exercises']);
 
 // ─────────────────────────────────────────────
 // Foods catalog (public read)
@@ -166,6 +171,14 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // ── Streak & Workout Tracking ──
     Route::post('/workout/complete', [StreakController::class, 'completeWorkout']);
+
+    // ── Pencatat latihan: rutinitas & sesi ──
+    Route::get('/workout-routines', [WorkoutRoutineController::class, 'index']);
+    Route::post('/workout-routines', [WorkoutRoutineController::class, 'store']);
+    Route::put('/workout-routines/{id}', [WorkoutRoutineController::class, 'update'])->whereNumber('id');
+    Route::delete('/workout-routines/{id}', [WorkoutRoutineController::class, 'destroy'])->whereNumber('id');
+    Route::post('/workout-sessions', [WorkoutSessionController::class, 'store']);
+    Route::get('/workout-sessions/last-sets', [WorkoutSessionController::class, 'lastSets']);
     Route::get('/streak', [StreakController::class, 'getStreak']);
 
     // ── Progress Tracking ───

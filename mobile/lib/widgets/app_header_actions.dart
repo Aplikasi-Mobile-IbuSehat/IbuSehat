@@ -14,17 +14,21 @@ class AppHeaderActions extends StatelessWidget {
     super.key,
     required this.titleColor,
     this.showChatbot = true,
+    this.padRight = true,
   });
 
   final Color titleColor;
   final bool showChatbot;
+
+  /// Jarak 8 px di kanan; matikan bila ada tombol lain sesudahnya.
+  final bool padRight;
 
   @override
   Widget build(BuildContext context) {
     if (!showChatbot) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.only(right: 8.0),
+      padding: EdgeInsets.only(right: padRight ? 8.0 : 0),
       child: IconButton(
         icon: SvgPicture.asset(
           'assets/icons/message_circle.svg',

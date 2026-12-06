@@ -36,7 +36,7 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
   void _showTimePickerSheet(bool isDark, Color background, Color surface, Color textPrimary, Color textSecondary) {
     TimeOfDay tempTime = _selectedTime ?? TimeOfDay.now();
     final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
-    const kPrimary = Color(0xFF7C3AED);
+    const kPrimary = Color(0xFF7C5CE6);
 
     showModalBottomSheet<void>(
       context: context,

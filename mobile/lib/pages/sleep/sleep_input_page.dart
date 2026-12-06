@@ -8,7 +8,7 @@ class SleepInputPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Catat Tidur'),
-        backgroundColor: const Color(0xFF7C3AED),
+        backgroundColor: const Color(0xFF7C5CE6),
         foregroundColor: Colors.white,
       ),
       body: const Center(

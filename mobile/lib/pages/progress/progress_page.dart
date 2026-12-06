@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:mobile/pages/progress/widgets/langkah_card.dart';
 import 'package:mobile/pages/progress/widgets/score_tidur_card.dart';
 import 'package:mobile/pages/progress/widgets/berat_card.dart';
-import 'package:mobile/pages/progress/widgets/waktu_latihan_card.dart';
-import 'package:mobile/pages/progress/widgets/kalori_makanan_card.dart';
-import 'package:mobile/pages/progress/widgets/air_putih_card.dart';
+import 'package:mobile/pages/progress/widgets/weekly_bar_card.dart';
 import 'package:provider/provider.dart';
 import 'package:mobile/providers/progress_provider.dart';
-import 'package:mobile/theme/app_colors.dart';
+import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
+import 'package:mobile/widgets/app_avatar_button.dart';
+import 'package:mobile/widgets/app_page_background.dart';
 import 'package:mobile/widgets/app_header_actions.dart';
 
+/// Halaman Progress dalam satu layar tanpa gulir: kartu langkah & tidur,
+/// berat badan, lalu grafik mingguan yang mengisi sisa layar. Di layar yang
+/// sangat pendek halaman boleh tergulir supaya tidak ada yang terpotong.
 class ProgressPage extends StatefulWidget {
   const ProgressPage({super.key, this.refreshToken = 0});
 
@@ -20,13 +23,12 @@ class ProgressPage extends StatefulWidget {
 }
 
 class _ProgressPageState extends State<ProgressPage> {
-  final ScrollController _scrollController = ScrollController();
-  bool _isScrolled = false;
+  /// Tinggi isi terkecil (kartu atas, berat, dan grafik minimum).
+  static const double _minContentHeight = 650;
 
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<ProgressProvider>().fetchSummary();
@@ -43,93 +45,98 @@ class _ProgressPageState extends State<ProgressPage> {
   }
 
   @override
-  void dispose() {
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _onScroll() {
-    final bool isScrolled = _scrollController.offset > 5;
-    if (isScrolled != _isScrolled) {
-      setState(() {
-        _isScrolled = isScrolled;
-      });
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final titleColor = isDark ? darkTextPrimary : lightTextPrimary;
+    final s = DashboardStyle.of(context);
+    // MainPage memakai extendBody; tinggi navbar = padding bawah MediaQuery.
+    final navbarInset = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
-      body: CustomScrollView(
-        controller: _scrollController,
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        slivers: [
-              SliverAppBar(
-                pinned: true,
-                expandedHeight: 95.0,
-                backgroundColor: _isScrolled
-                    ? (isDark ? darkBackground : lightBackground)
-                    : Colors.transparent,
-                surfaceTintColor: Colors.transparent,
-                elevation: _isScrolled ? 1 : 0,
-                scrolledUnderElevation: 0,
-                automaticallyImplyLeading: false,
-                actions: [
-                  AppHeaderActions(titleColor: titleColor),
-                ],
-                flexibleSpace: FlexibleSpaceBar(
-                  titlePadding: const EdgeInsets.only(left: 20, bottom: 16),
-                  centerTitle: false,
-                  title: Text(
-                    'Progress',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: titleColor,
-                      fontSize: 22,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(20, 2, 20, navbarInset + 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Expanded(child: LangkahCard()),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ScoreTidurCard(key: ValueKey(widget.refreshToken)),
                 ),
-              ),
-              SliverToBoxAdapter(
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          const BeratCard(),
+          const SizedBox(height: 12),
+          const Expanded(child: WeeklyActivityCard()),
+        ],
+      ),
+    );
+
+    return AppPageBackground(
+      soft: true,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              SizedBox(
+                height: 66,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-                  child: Column(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: LangkahCard(),
+                      Expanded(
+                        child: Text(
+                          'Progress',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: s.ink,
+                            fontSize: 24,
+                            letterSpacing: -0.8,
                           ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: ScoreTidurCard(
-                              key: ValueKey(widget.refreshToken),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
-                      const SizedBox(height: 16),
-                      const BeratCard(),
-                      const SizedBox(height: 16),
-                      const WaktuLatihanCard(),
-                      const SizedBox(height: 16),
-                      const KaloriMakananCard(),
-                      const SizedBox(height: 16),
-                      const AirPutihCard(),
-                      const SizedBox(height: 16),
+                      // Tombol chat dalam lingkaran putih.
+                      Container(
+                        decoration: BoxDecoration(
+                          color: s.card,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: s.isDark
+                                ? s.hairline
+                                : const Color(0xFFF1E4EA),
+                          ),
+                        ),
+                        child: AppHeaderActions(
+                          titleColor: s.ink,
+                          padRight: false,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const AppAvatarButton(),
                     ],
                   ),
                 ),
               ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final needed = _minContentHeight + navbarInset + 14;
+                    if (constraints.maxHeight >= needed) return content;
+                    return SingleChildScrollView(
+                      child: SizedBox(height: needed, child: content),
+                    );
+                  },
+                ),
+              ),
             ],
           ),
+        ),
+      ),
     );
   }
 }

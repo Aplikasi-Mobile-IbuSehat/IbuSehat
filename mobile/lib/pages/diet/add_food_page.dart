@@ -223,7 +223,7 @@ void _onSearchChanged(String query) {
           GestureDetector(
             onTap: () => _fetchFoods(search: _searchController.text),
             child: const Text('Coba lagi',
-                style: TextStyle(color: Color(0xFFA855F7), fontSize: 15, fontWeight: FontWeight.w500)),
+                style: TextStyle(color: Color(0xFF8B5CF6), fontSize: 15, fontWeight: FontWeight.w500)),
           ),
         ],
       ),
@@ -286,7 +286,7 @@ void _onSearchChanged(String query) {
                       const SizedBox(width: 12),
                       GestureDetector(
                         onTap: () => _openDetail(food),
-                        child: const Icon(Icons.add, size: 22, color: Color(0xFFA855F7)),
+                        child: const Icon(Icons.add, size: 22, color: Color(0xFF8B5CF6)),
                       ),
                     ],
                   ),

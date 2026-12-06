@@ -1,46 +1,91 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:mobile/models/activity_model.dart';
+import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/screens/activity_detail_screen.dart';
+import 'package:mobile/screens/tracking_screen.dart';
 import 'package:mobile/services/activity_service.dart';
 import 'package:mobile/theme/app_colors.dart';
+import 'package:mobile/widgets/app_page_background.dart';
 
-// ─── Brand colors ──────────────────────────────────────────────────────────
-const _kPrimary = Color(0xFF7C3AED);
-const _kChipBgLight = Color(0xFFEDE9FE);
-const _kChipBgDark = Color(0xFF2A1F45);
-const _kAmber = Color(0xFFF59E0B);
-const _kOrange = Color(0xFFF97316);
+const _pink = AppPalette.rose;
+const _pinkSoft = AppPalette.roseSoft;
+const _blue = AppPalette.skyStrong;
+const _blueSoft = AppPalette.skySoft;
 
-// ─── Month helper ──────────────────────────────────────────────────────────
-const _monthNames = [
-  '', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+const _monthShort = [
+  '',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
 ];
 
 const _monthFull = [
-  '', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  '',
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
 ];
 
-class _MonthYear {
-  final int month;
-  final int year;
-  const _MonthYear(this.month, this.year);
+/// Jenis aktivitas: label filter, label kartu, ikon, dan warna aksen.
+typedef _Kind = ({
+  String api,
+  String filter,
+  IconData icon,
+  Color color,
+  Color soft,
+  double stride,
+});
 
-  String get shortLabel => _monthNames[month];
-  String get fullLabel => _monthFull[month];
+const List<_Kind> _kinds = [
+  (
+    api: 'running',
+    filter: 'Lari',
+    icon: Icons.directions_run_rounded,
+    color: _blue,
+    soft: _blueSoft,
+    stride: 1.0,
+  ),
+  (
+    api: 'walking',
+    filter: 'Jalan Santai',
+    icon: Icons.directions_walk_rounded,
+    color: _pink,
+    soft: _pinkSoft,
+    stride: 0.72,
+  ),
+  (
+    api: 'cycling',
+    filter: 'Bersepeda',
+    icon: Icons.directions_bike_rounded,
+    color: _blue,
+    soft: _blueSoft,
+    stride: 0,
+  ),
+];
 
-  @override
-  bool operator ==(Object other) =>
-      other is _MonthYear && other.month == month && other.year == year;
-  @override
-  int get hashCode => month.hashCode ^ year.hashCode;
-}
+_Kind _kindOf(String api) =>
+    _kinds.firstWhere((k) => k.api == api, orElse: () => _kinds.first);
 
-// ═══════════════════════════════════════════════════════════════════════════
+/// Riwayat lari / jalan / sepeda per bulan, dengan filter jenis aktivitas.
 class ActivityHistoryScreen extends StatefulWidget {
   const ActivityHistoryScreen({super.key});
 
@@ -49,49 +94,48 @@ class ActivityHistoryScreen extends StatefulWidget {
 }
 
 class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
-  List<ActivityModel> _allActivities = const [];
+  List<ActivityModel> _all = const [];
   bool _loading = true;
-  String? _errorMessage;
+  String? _error;
 
-  late List<_MonthYear> _tabs;
-  int _selectedTabIndex = -1; // -1 means "Semua"
-  bool _showAll = false;
+  late DateTime _month; // hari pertama bulan terpilih
+  String? _kindFilter; // null = semua jenis
+
+  final _monthScroll = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    _buildTabs();
-    // Default: select the current month tab (last in list)
-    _selectedTabIndex = _tabs.length - 1;
-    _fetchActivities();
+    final now = DateTime.now();
+    _month = DateTime(now.year, now.month);
+    _fetch();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToMonth());
   }
 
-  void _buildTabs() {
-    final now = DateTime.now();
-    _tabs = List.generate(3, (i) {
-      final d = DateTime(now.year, now.month - (2 - i));
-      return _MonthYear(d.month, d.year);
+  @override
+  void dispose() {
+    _monthScroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetch() async {
+    setState(() {
+      _loading = true;
+      _error = null;
     });
-  }
-
-  String get _subtitleRange {
-    final now = DateTime.now();
-    final prev = DateTime(now.year, now.month - 1);
-    return '${_monthFull[prev.month]} – ${_monthFull[now.month]} ${now.year}';
-  }
-
-  // ─── Data ──────────────────────────────────────────────────────────────
-  Future<void> _fetchActivities() async {
-    setState(() { _loading = true; _errorMessage = null; });
     try {
-      final activities = await ActivityService.fetchActivities();
+      final items = await ActivityService.fetchActivities();
+      items.sort((a, b) => b.startedAt.compareTo(a.startedAt));
       if (!mounted) return;
-      setState(() { _allActivities = activities; _loading = false; });
+      setState(() {
+        _all = items;
+        _loading = false;
+      });
     } on LangkahSummaryError catch (e) {
       if (!mounted) return;
       setState(() {
-        _allActivities = const [];
-        _errorMessage = e.userMessage == 'Belum login'
+        _all = const [];
+        _error = e.userMessage == 'Belum login'
             ? 'Silakan login terlebih dahulu'
             : e.userMessage;
         _loading = false;
@@ -99,682 +143,782 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _allActivities = const [];
-        _errorMessage = 'Tidak ada koneksi';
+        _all = const [];
+        _error = 'Tidak ada koneksi ke server';
         _loading = false;
       });
     }
   }
 
-  List<ActivityModel> get _filtered {
-    if (_showAll || _selectedTabIndex < 0) return _allActivities;
-    final tab = _tabs[_selectedTabIndex];
-    return _allActivities
-        .where((a) => a.startedAt.month == tab.month && a.startedAt.year == tab.year)
-        .toList();
-  }
-
-  // ─── Formatters ────────────────────────────────────────────────────────
-  String _fmtKm(double km) => km >= 10 ? km.toStringAsFixed(1) : km.toStringAsFixed(1);
-
-  String _fmtDuration(int s) {
-    final m = s ~/ 60;
-    final sec = s % 60;
-    return '${m}m ${sec.toString().padLeft(2, '0')}s';
-  }
-
-  String _fmtDate(DateTime dt) => DateFormat('d MMM yyyy · HH:mm').format(dt);
-
-  IconData _typeIcon(String t) {
-    switch (t) {
-      case 'walking': return Icons.directions_walk;
-      case 'cycling': return Icons.directions_bike;
-      default: return Icons.directions_run;
+  /// Bulan yang ditampilkan di deretan pilihan: 5 bulan terakhir s/d sekarang.
+  List<DateTime> get _months {
+    final now = DateTime.now();
+    final current = DateTime(now.year, now.month);
+    final list = [
+      for (var i = 4; i >= 0; i--) DateTime(now.year, now.month - i),
+    ];
+    // Bulan dari pemilih kalender yang lebih lama tetap tampil.
+    if (!list.contains(_month) && _month.isBefore(current)) {
+      list.insert(0, _month);
     }
+    return list;
   }
 
-  // ─── Navigate to detail screen ─────────────────────────────────────────
-  void _showDetails(ActivityModel a) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ActivityDetailScreen(activity: a),
-      ),
+  bool _isCurrentMonth(DateTime m) {
+    final now = DateTime.now();
+    return m.year == now.year && m.month == now.month;
+  }
+
+  List<ActivityModel> get _inMonth => _all.where((a) {
+    final d = a.startedAt.toLocal();
+    return d.year == _month.year && d.month == _month.month;
+  }).toList();
+
+  List<ActivityModel> get _visible {
+    final items = _inMonth;
+    if (_kindFilter == null) return items;
+    return items.where((a) => a.type == _kindFilter).toList();
+  }
+
+  void _selectMonth(DateTime m) {
+    setState(() {
+      _month = m;
+      _kindFilter = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToMonth());
+  }
+
+  void _scrollToMonth() {
+    if (!_monthScroll.hasClients) return;
+    final idx = _months.indexOf(_month);
+    if (idx < 0) return;
+    final target = (idx * 84.0 - 120).clamp(
+      0.0,
+      _monthScroll.position.maxScrollExtent,
+    );
+    _monthScroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
     );
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? darkBackground : lightBackground;
-    final surface = isDark ? darkSurface : lightSurface;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final border = isDark ? darkBorder : lightBorder;
-    final chipBg = isDark ? _kChipBgDark : _kChipBgLight;
-
-    return Scaffold(
-      backgroundColor: bgColor,
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: _kPrimary,
-          onRefresh: _fetchActivities,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: _buildHeader(textPrimary, textSecondary),
-              ),
-              SliverToBoxAdapter(
-                child: _buildMonthTabs(
-                  surface: surface,
-                  border: border,
-                  textSecondary: textSecondary,
+  /// Pemilih bulan dari ikon kalender: 12 bulan terakhir.
+  Future<void> _pickMonth() async {
+    final s = DashboardStyle.of(context);
+    final now = DateTime.now();
+    final options = [
+      for (var i = 0; i < 12; i++) DateTime(now.year, now.month - i),
+    ];
+    final picked = await showModalBottomSheet<DateTime>(
+      context: context,
+      backgroundColor: s.card,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Pilih Bulan',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                  color: s.ink,
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 16)),
-              if (_loading)
-                _buildLoadingSliver(surface, chipBg)
-              else if (_errorMessage != null)
-                _buildErrorSliver(textSecondary)
-              else if (_filtered.isEmpty)
-                _buildEmptySliver(textSecondary)
-              else
-                _buildListSliver(
-                  surface: surface,
-                  chipBg: chipBg,
-                  textPrimary: textPrimary,
-                  textSecondary: textSecondary,
-                  border: border,
-                ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              const SizedBox(height: 14),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 2.4,
+                children: [
+                  for (final m in options)
+                    _Chip(
+                      label: '${_monthShort[m.month]} ${m.year}',
+                      selected: m == _month,
+                      onTap: () => Navigator.pop(ctx, m),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
       ),
     );
+    if (picked != null && mounted) _selectMonth(picked);
   }
 
-  Widget _buildHeader(Color textPrimary, Color textSecondary) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  Future<void> _startNew() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const TrackingScreen()),
+    );
+    if (mounted) _fetch();
+  }
+
+  void _openDetail(ActivityModel a) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ActivityDetailScreen(activity: a)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    final bottom = MediaQuery.paddingOf(context).bottom;
+
+    return AppPageBackground(
+      soft: true,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              GestureDetector(
-                onTap: () => Navigator.pop(context),
-                child: Icon(
-                  Icons.arrow_back_ios_new_rounded,
-                  size: 20,
-                  color: textPrimary,
-                ),
-              ),
-              const SizedBox(width: 12),
+              _header(s),
               Expanded(
-                child: Text(
-                  'Riwayat Aktivitas',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: textPrimary,
+                child: RefreshIndicator(
+                  color: _pink,
+                  onRefresh: _fetch,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(0, 4, 0, 20),
+                    children: [
+                      _monthPicker(s),
+                      const SizedBox(height: 14),
+                      _kindChips(s),
+                      const SizedBox(height: 14),
+                      ..._body(s),
+                    ],
                   ),
                 ),
               ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, bottom + 14),
+                child: _PrimaryButton(
+                  icon: Icons.add_rounded,
+                  label: 'Mulai Aktivitas Baru',
+                  onTap: _startNew,
+                ),
+              ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.only(left: 32),
-            child: Text(
-              _subtitleRange,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMonthTabs({
-    required Color surface,
-    required Color border,
-    required Color textSecondary,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: List.generate(_tabs.length, (i) {
-                  final active = !_showAll && _selectedTabIndex == i;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: GestureDetector(
-                      onTap: () => setState(() { _selectedTabIndex = i; _showAll = false; }),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: active ? _kPrimary : surface,
-                          borderRadius: BorderRadius.circular(24),
-                          border: active ? null : Border.all(color: border),
-                        ),
-                        child: Text(
-                          _tabs[i].shortLabel,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: active ? Colors.white : textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: () => setState(() { _showAll = true; _selectedTabIndex = -1; }),
-            child: Text(
-              'Semua >',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: _showAll ? _kPrimary : textSecondary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Loading ────────────────────────────────────────────────────────────
-  SliverToBoxAdapter _buildLoadingSliver(Color surface, Color chipBg) {
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: Column(
-          children: List.generate(3, (_) => Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _ShimmerCard(surface: surface, chipBg: chipBg),
-          )),
         ),
       ),
     );
   }
 
-  SliverFillRemaining _buildErrorSliver(Color textSecondary) {
-    return SliverFillRemaining(
-      hasScrollBody: false,
-      child: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.wifi_off_rounded, size: 56, color: textSecondary.withValues(alpha: 0.5)),
-          const SizedBox(height: 16),
-          Text(
-            _errorMessage!,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: textSecondary),
+  Widget _header(DashboardStyle s) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Row(
+        children: [
+          _SquareButton(
+            icon: Icons.arrow_back_ios_new_rounded,
+            iconSize: 17,
+            color: _pink,
+            background: s.isDark ? _pink.withValues(alpha: 0.18) : _pinkSoft,
+            tooltip: 'Kembali',
+            onTap: () => Navigator.pop(context),
           ),
-          const SizedBox(height: 12),
-          ElevatedButton(
-            onPressed: _fetchActivities,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _kPrimary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Riwayat Aktivitas',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                    color: s.ink,
+                  ),
+                ),
+                Text(
+                  'Pemulihan pascamelahirkan Bunda',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: s.muted),
+                ),
+              ],
             ),
-            child: const Text('Muat ulang', style: TextStyle(fontWeight: FontWeight.w600)),
           ),
-        ]),
+          _SquareButton(
+            icon: Icons.calendar_month_outlined,
+            color: _blue,
+            background: s.isDark ? _blue.withValues(alpha: 0.18) : _blueSoft,
+            tooltip: 'Pilih bulan',
+            onTap: _pickMonth,
+          ),
+        ],
       ),
     );
   }
 
-  SliverFillRemaining _buildEmptySliver(Color textSecondary) {
-    return SliverFillRemaining(
-      hasScrollBody: false,
-      child: Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.directions_run_rounded, size: 64, color: _kPrimary.withValues(alpha: 0.25)),
-          const SizedBox(height: 16),
-          Text(
-            'Belum ada aktivitas',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: textSecondary),
+  Widget _monthPicker(DashboardStyle s) {
+    final months = _months;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Pilih Periode Bulan',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: s.ink,
+                  ),
+                ),
+              ),
+              Text(
+                'Tahun ${_month.year}',
+                style: TextStyle(fontSize: 12, color: s.muted),
+              ),
+            ],
           ),
-        ]),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 38,
+          child: ListView.separated(
+            controller: _monthScroll,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            itemCount: months.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final m = months[i];
+              final now = DateTime.now();
+              var label = _monthShort[m.month];
+              if (m.year != now.year) label = '$label ${m.year}';
+              if (_isCurrentMonth(m)) label = '$label (Aktif)';
+              return _Chip(
+                label: label,
+                selected: m == _month,
+                onTap: () => _selectMonth(m),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kindChips(DashboardStyle s) {
+    final inMonth = _inMonth;
+    return SizedBox(
+      height: 38,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        children: [
+          _Chip(
+            label: 'Semua (${inMonth.length})',
+            selected: _kindFilter == null,
+            onTap: () => setState(() => _kindFilter = null),
+          ),
+          for (final k in _kinds) ...[
+            const SizedBox(width: 8),
+            _Chip(
+              label: k.filter,
+              selected: _kindFilter == k.api,
+              outlined: true,
+              onTap: () => setState(
+                () => _kindFilter = _kindFilter == k.api ? null : k.api,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
 
-  SliverPadding _buildListSliver({
-    required Color surface,
-    required Color chipBg,
-    required Color textPrimary,
-    required Color textSecondary,
-    required Color border,
-  }) {
-    final items = _filtered;
-    return SliverPadding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      sliver: SliverList(
-        delegate: SliverChildBuilderDelegate(
-          (_, i) => Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: _ActivityCard(
-              activity: items[i],
-              typeIcon: _typeIcon(items[i].type),
-              fmtKm: _fmtKm,
-              fmtDuration: _fmtDuration,
-              fmtDate: _fmtDate,
-              onDetailTap: () => _showDetails(items[i]),
-              surface: surface,
-              chipBg: chipBg,
-              textPrimary: textPrimary,
-              textSecondary: textSecondary,
-              border: border,
+  List<Widget> _body(DashboardStyle s) {
+    if (_loading) {
+      return const [
+        Padding(
+          padding: EdgeInsets.only(top: 60),
+          child: Center(child: CircularProgressIndicator(color: _pink)),
+        ),
+      ];
+    }
+    if (_error != null) {
+      return [
+        _EmptyState(
+          icon: Icons.wifi_off_rounded,
+          title: _error!,
+          message: 'Tarik ke bawah atau ketuk tombol untuk memuat ulang.',
+          actionLabel: 'Muat ulang',
+          onAction: _fetch,
+        ),
+      ];
+    }
+    final items = _visible;
+    if (items.isEmpty) {
+      return [
+        _EmptyState(
+          icon: Icons.directions_run_rounded,
+          title: 'Belum ada aktivitas di ${_monthFull[_month.month]}',
+          message:
+              'Mulai lari, jalan santai, atau bersepeda untuk mencatat '
+              'pemulihan Bunda.',
+        ),
+      ];
+    }
+    return [
+      for (final a in items)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: _ActivityCard(activity: a, onTap: () => _openDetail(a)),
+        ),
+    ];
+  }
+}
+
+// ── Kartu aktivitas ───────────────────────────────────────────
+
+class _ActivityCard extends StatelessWidget {
+  const _ActivityCard({required this.activity, required this.onTap});
+
+  final ActivityModel activity;
+  final VoidCallback onTap;
+
+  static final _date = DateFormat('d MMM yyyy · HH:mm', 'id');
+  static final _num = NumberFormat('0.0#', 'id');
+
+  String _duration(int sec) {
+    final h = sec ~/ 3600;
+    final m = (sec % 3600) ~/ 60;
+    final s = (sec % 60).toString().padLeft(2, '0');
+    return h > 0 ? '${h}j ${m}m' : '${m}m ${s}s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    final a = activity;
+    final kind = _kindOf(a.type);
+    final hasPace = a.pace != null && a.pace!.isNotEmpty && a.pace != '0:00';
+    final hasRoute = a.coordinates.length >= 2;
+    final steps = kind.stride > 0
+        ? (a.distanceKm * 1000 / kind.stride).round()
+        : 0;
+    final distance = '${_num.format(a.distanceKm)} km';
+
+    final stats = <(String, String, Color?)>[
+      if (hasPace) ...[
+        ('Jarak', distance, null),
+        ('Pace', '${a.pace} /km', null),
+        ('Durasi', _duration(a.durationSeconds), null),
+        ('Kalori', '${a.calories} kkal', _pink),
+      ] else ...[
+        ('Durasi', _duration(a.durationSeconds), null),
+        ('Kalori', '${a.calories} kkal', _pink),
+        ('Jarak', distance, null),
+      ],
+    ];
+
+    return Material(
+      color: s.card,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: s.isDark ? s.hairline : AppPalette.cardBorder,
             ),
           ),
-          childCount: items.length,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: s.isDark
+                          ? kind.color.withValues(alpha: 0.2)
+                          : kind.soft,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Icon(kind.icon, color: kind.color, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                a.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: s.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _Tag(
+                              text: 'Luar Ruangan',
+                              color: kind.color,
+                              background: s.isDark
+                                  ? kind.color.withValues(alpha: 0.18)
+                                  : kind.soft,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_date.format(a.startedAt.toLocal())} WIB',
+                          style: TextStyle(fontSize: 12, color: s.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: s.isDark ? s.track : const Color(0xFFF7F7FA),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    for (final (label, value, color) in stats)
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Text(
+                              label,
+                              style: TextStyle(fontSize: 11, color: s.muted),
+                            ),
+                            const SizedBox(height: 3),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                value,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: color ?? s.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  if (hasRoute) ...[
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: const BoxDecoration(
+                        color: AppPalette.green,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Rute terekam GPS',
+                      style: TextStyle(fontSize: 12, color: s.muted),
+                    ),
+                  ] else if (steps > 0)
+                    Text(
+                      '${NumberFormat.decimalPattern('id').format(steps)} '
+                      'langkah tercapai',
+                      style: TextStyle(fontSize: 12, color: s.muted),
+                    )
+                  else
+                    Text(
+                      'Rute tidak terekam',
+                      style: TextStyle(fontSize: 12, color: s.muted),
+                    ),
+                  const Spacer(),
+                  Text(
+                    hasRoute ? 'Peta Rute' : 'Lihat Detail',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: hasRoute ? _blue : _pink,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: hasRoute ? _blue : _pink,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Activity Card
-// ═══════════════════════════════════════════════════════════════════════════
-class _ActivityCard extends StatelessWidget {
-  const _ActivityCard({
-    required this.activity,
-    required this.typeIcon,
-    required this.fmtKm,
-    required this.fmtDuration,
-    required this.fmtDate,
-    required this.onDetailTap,
-    required this.surface,
-    required this.chipBg,
-    required this.textPrimary,
-    required this.textSecondary,
-    required this.border,
+// ── Komponen kecil ────────────────────────────────────────────
+
+class _SquareButton extends StatelessWidget {
+  const _SquareButton({
+    required this.icon,
+    required this.color,
+    required this.background,
+    required this.tooltip,
+    required this.onTap,
+    this.iconSize = 21,
   });
 
-  final ActivityModel activity;
-  final IconData typeIcon;
-  final String Function(double) fmtKm;
-  final String Function(int) fmtDuration;
-  final String Function(DateTime) fmtDate;
-  final VoidCallback onDetailTap;
-  final Color surface;
-  final Color chipBg;
-  final Color textPrimary;
-  final Color textSecondary;
-  final Color border;
+  final IconData icon;
+  final Color color;
+  final Color background;
+  final String tooltip;
+  final VoidCallback onTap;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(icon, size: iconSize, color: color),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.outlined = false,
+  });
+
+  final String label;
+  final bool selected;
+  final bool outlined;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return Material(
+      color: selected ? _pink : s.card,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected
+              ? _pink
+              : (s.isDark ? s.hairline : AppPalette.cardBorder),
+        ),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                color: selected ? Colors.white : s.ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tag extends StatelessWidget {
+  const _Tag({
+    required this.text,
+    required this.color,
+    required this.background,
+  });
+
+  final String text;
+  final Color color;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
     return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
+        color: background,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: s.isDark ? _pink.withValues(alpha: 0.18) : _pinkSoft,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Icon(icon, size: 30, color: _pink),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: s.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: s.muted, height: 1.4),
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: onAction,
+              style: FilledButton.styleFrom(backgroundColor: _pink),
+              child: Text(actionLabel!),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: AppPalette.buttonGradient,
+        borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: _kPrimary.withValues(alpha: 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: _pink.withValues(alpha: 0.28),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
         child: InkWell(
-          onTap: onDetailTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Column(
-            children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: SizedBox(
+            height: 54,
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Left section: icon + info + chips
-                Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        // Purple circle icon
-                        Container(
-                          width: 40, height: 40,
-                          decoration: BoxDecoration(
-                            color: chipBg,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(typeIcon, color: _kPrimary, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              activity.title,
-                              maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: textPrimary),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              fmtDate(activity.startedAt),
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: textSecondary),
-                            ),
-                          ],
-                        )),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    // 2x2 stat chips
-                    Row(children: [
-                      _StatChipInline(
-                        icon: Icons.location_on_outlined,
-                        iconColor: _kPrimary,
-                        text: '${fmtKm(activity.distanceKm)} km',
-                        chipBg: chipBg,
-                        textPrimary: textPrimary,
-                      ),
-                      const SizedBox(width: 8),
-                      _StatChipInline(
-                        icon: Icons.bolt,
-                        iconColor: _kAmber,
-                        text: activity.pace?.isNotEmpty == true ? '${activity.pace} /km' : '- /km',
-                        chipBg: chipBg,
-                        textPrimary: textPrimary,
-                      ),
-                    ]),
-                    const SizedBox(height: 8),
-                    Row(children: [
-                      _StatChipInline(
-                        icon: Icons.access_time_rounded,
-                        iconColor: _kPrimary,
-                        text: fmtDuration(activity.durationSeconds),
-                        chipBg: chipBg,
-                        textPrimary: textPrimary,
-                      ),
-                      const SizedBox(width: 8),
-                      _StatChipInline(
-                        icon: Icons.local_fire_department_rounded,
-                        iconColor: _kOrange,
-                        text: '${activity.calories} kal',
-                        chipBg: chipBg,
-                        textPrimary: textPrimary,
-                      ),
-                    ]),
-                  ],
-                )),
-                const SizedBox(width: 10),
-                // Right: route preview thumbnail
-                _RoutePreview(coordinates: activity.coordinates),
-              ],
-            ),
-          ),
-          // Bottom: "Lihat detail rute"
-          Container(
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: border)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(children: [
-                Icon(Icons.north_east_rounded, size: 14, color: textSecondary),
-                const SizedBox(width: 6),
+                Icon(icon, color: Colors.white, size: 22),
+                const SizedBox(width: 8),
                 Text(
-                  'Lihat detail rute',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: textSecondary),
-                ),
-                const Spacer(),
-                Icon(Icons.chevron_right_rounded, size: 18, color: textSecondary),
-              ]),
-            ),
-          ),
-        ],
-      ),
-      ),
-      ),
-    );
-  }
-}
-
-// ── Stat chip (inline, inside card) ──────────────────────────────────────
-class _StatChipInline extends StatelessWidget {
-  const _StatChipInline({
-    required this.icon,
-    required this.iconColor,
-    required this.text,
-    required this.chipBg,
-    required this.textPrimary,
-  });
-  final IconData icon;
-  final Color iconColor;
-  final String text;
-  final Color chipBg;
-  final Color textPrimary;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: chipBg,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 14, color: iconColor),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: textPrimary),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-// ── Route preview thumbnail dengan FlutterMap ────────────────────────────
-class _RoutePreview extends StatefulWidget {
-  const _RoutePreview({required this.coordinates});
-  final List<ActivityCoordinate> coordinates;
-
-  @override
-  State<_RoutePreview> createState() => _RoutePreviewState();
-}
-
-class _RoutePreviewState extends State<_RoutePreview> {
-  final MapController _mapController = MapController();
-
-  @override
-  void initState() {
-    super.initState();
-    _fitMapBounds();
-  }
-
-  @override
-  void dispose() {
-    _mapController.dispose();
-    super.dispose();
-  }
-
-  void _fitMapBounds() {
-    if (widget.coordinates.length < 2) return;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      try {
-        final points = widget.coordinates
-            .map((c) => LatLng(c.lat, c.lng))
-            .where((p) => p.latitude != 0.0 || p.longitude != 0.0)
-            .toList();
-
-        if (points.length < 2) return;
-
-        final bounds = LatLngBounds.fromPoints(points);
-        _mapController.fitCamera(
-          CameraFit.bounds(
-            bounds: bounds,
-            padding: const EdgeInsets.all(8),
-          ),
-        );
-      } catch (e) {
-        debugPrint('_RoutePreview._fitMapBounds: $e');
-      }
-    });
-  }
-
-  LatLng get _mapCenter {
-    if (widget.coordinates.isEmpty) return const LatLng(-6.2, 106.8);
-    if (widget.coordinates.length == 1) {
-      return LatLng(widget.coordinates.first.lat, widget.coordinates.first.lng);
-    }
-    double lat = 0, lng = 0;
-    for (final c in widget.coordinates) {
-      lat += c.lat;
-      lng += c.lng;
-    }
-    return LatLng(lat / widget.coordinates.length, lng / widget.coordinates.length);
-  }
-
-  List<LatLng> get _routePoints {
-    return widget.coordinates
-        .map((c) => LatLng(c.lat, c.lng))
-        .where((p) => p.latitude != 0.0 || p.longitude != 0.0)
-        .toList();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 80,
-      height: 80,
-      decoration: BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? _kChipBgDark
-            : _kChipBgLight,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: widget.coordinates.length >= 2
-            ? FlutterMap(
-                mapController: _mapController,
-                options: MapOptions(
-                  initialCenter: _mapCenter,
-                  initialZoom: 14,
-                  interactionOptions: const InteractionOptions(
-                    flags: InteractiveFlag.none,
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                    subdomains: const ['a', 'b', 'c', 'd'],
-                    userAgentPackageName: 'com.ibusehat.app',
-                  ),
-                  PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: _routePoints,
-                        strokeWidth: 3,
-                        color: _kPrimary,
-                      ),
-                    ],
-                  ),
-                ],
-              )
-            : const Center(
-                child: Icon(Icons.map_rounded, color: _kPrimary, size: 28),
-              ),
-      ),
-    );
-  }
-}
-
-// ─── CustomPainter sudah tidak digunakan lagi ────────────────────────────
-// Dihapus: _RoutePainter class
-
-// ── Shimmer loading card ─────────────────────────────────────────────────
-class _ShimmerCard extends StatelessWidget {
-  const _ShimmerCard({required this.surface, required this.chipBg});
-
-  final Color surface;
-  final Color chipBg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            _shimmerBox(40, 40, isCircle: true),
-            const SizedBox(width: 12),
-            Expanded(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _shimmerBox(120, 14),
-                const SizedBox(height: 6),
-                _shimmerBox(80, 10),
               ],
-            )),
-            _shimmerBox(80, 80, radius: 14),
-          ]),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: _shimmerBox(double.infinity, 28, radius: 10)),
-            const SizedBox(width: 8),
-            Expanded(child: _shimmerBox(double.infinity, 28, radius: 10)),
-          ]),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(child: _shimmerBox(double.infinity, 28, radius: 10)),
-            const SizedBox(width: 8),
-            Expanded(child: _shimmerBox(double.infinity, 28, radius: 10)),
-          ]),
-        ],
-      ),
-    );
-  }
-
-  Widget _shimmerBox(double w, double h, {double radius = 6, bool isCircle = false}) {
-    return Container(
-      width: w, height: h,
-      decoration: BoxDecoration(
-        color: chipBg.withValues(alpha: 0.5),
-        borderRadius: isCircle ? null : BorderRadius.circular(radius),
-        shape: isCircle ? BoxShape.circle : BoxShape.rectangle,
+            ),
+          ),
+        ),
       ),
     );
   }
 }
-
-

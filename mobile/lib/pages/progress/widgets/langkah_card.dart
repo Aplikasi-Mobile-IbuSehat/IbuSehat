@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/theme/app_colors.dart';
+import 'package:intl/intl.dart';
+import 'package:mobile/pages/progress/widgets/stat_tile.dart';
 import 'package:mobile/models/activity_model.dart';
 import 'package:mobile/services/activity_service.dart';
 import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/screens/activity_history_screen.dart';
+import 'package:mobile/theme/app_colors.dart';
 
 class LangkahCard extends StatefulWidget {
   const LangkahCard({super.key});
@@ -13,6 +15,9 @@ class LangkahCard extends StatefulWidget {
 }
 
 class _LangkahCardState extends State<LangkahCard> {
+  static const _targetSteps = 10500;
+  static const _blue = AppPalette.skyStrong;
+
   ActivitySummaryResponse? _data;
   Object? _error;
   bool _loading = true;
@@ -72,116 +77,36 @@ class _LangkahCardState extends State<LangkahCard> {
       return '--';
     }
     if (_error != null) {
-      return 'Error';
+      return '--';
     }
     if (_data == null) {
       return '--';
     }
 
-    final steps = _data!.todayStepsEstimate;
-    if (steps >= 1000) {
-      return '${(steps / 1000).toStringAsFixed(1)}k';
-    }
-    return '$steps';
-  }
-
-  String get _stepsSuffix {
-    if (_loading || _missingToken || _error != null || _data == null) {
-      return '';
-    }
-    return 'langkah hari ini';
+    return NumberFormat.decimalPattern('id').format(_data!.todayStepsEstimate);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor = isDark ? darkSurface : lightSurface;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final border = isDark ? darkBorder : lightBorder;
+    final hasData =
+        !_loading && !_missingToken && _error == null && _data != null;
 
-    return GestureDetector(
+    return StatTile(
+      icon: Icons.directions_walk_rounded,
+      color: _blue,
+      loading: _loading,
+      value: _mainStepsLine(),
+      unit: hasData ? 'langkah' : null,
+      caption: _error != null
+          ? 'Belum bisa dimuat. Ketuk untuk melihat riwayat.'
+          : 'Hari ini · target 10.500',
+      progress: hasData ? _data!.todayStepsEstimate / _targetSteps : 0,
       onTap: () {
         Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const ActivityHistoryScreen()),
         );
       },
-
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: cardColor,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: border),
-        ),
-
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Langkah',
-
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
-                  ),
-                ),
-
-                Icon(Icons.chevron_right, color: textSecondary, size: 20),
-              ],
-            ),
-
-            const SizedBox(height: 8),
-
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _mainStepsLine(),
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: textPrimary,
-                  letterSpacing: -0.3,
-                  height: 1.1,
-                ),
-              ),
-            ),
-            if (_stepsSuffix.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                _stepsSuffix,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: textSecondary,
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 16),
-            Divider(color: border, height: 1),
-
-            const SizedBox(height: 12),
-            Text(
-              'Target 10.500 langkah',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

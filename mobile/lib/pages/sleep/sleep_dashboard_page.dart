@@ -10,10 +10,10 @@ import 'package:mobile/pages/sleep/widgets/sleep_dashboard_skeleton.dart';
 import 'package:mobile/services/sleep_service.dart';
 import 'package:mobile/theme/app_colors.dart';
 
-const _kPrimary = Color(0xFF7C3AED);
+const _kPrimary = Color(0xFF7C5CE6);
 const _kGrey = Color(0xFF9CA3AF);
-const _kGreen = Color(0xFF22C55E);
-const _kToggleBg = Color(0xFFEDE9FE);
+const _kGreen = Color(0xFF22A45D);
+const _kToggleBg = Color(0xFFF1EDFA);
 
 class SleepDashboardPage extends StatefulWidget {
   const SleepDashboardPage({super.key});
@@ -362,8 +362,8 @@ class _HariIniContent extends StatelessWidget {
                         label: 'Bangun',
                         value: today!.wakeTime ?? '-',
                         icon: Icons.wb_sunny_rounded,
-                        iconBg: const Color(0xFFFEF3C7),
-                        iconColor: const Color(0xFFF59E0B),
+                        iconBg: const Color(0xFFFFF3D6),
+                        iconColor: const Color(0xFFD08700),
                       ),
                     ),
                   ],
@@ -456,8 +456,8 @@ class _MingguIniContent extends StatelessWidget {
                   label: 'Rata-rata Bangun',
                   value: w.averageWakeTime ?? '-',
                   icon: Icons.wb_sunny_rounded,
-                  iconBg: const Color(0xFFFEF3C7),
-                  iconColor: const Color(0xFFF59E0B),
+                  iconBg: const Color(0xFFFFF3D6),
+                  iconColor: const Color(0xFFD08700),
                 ),
               ),
             ],
@@ -775,8 +775,8 @@ class _WeeklySummaryCard extends StatelessWidget {
   Color _qualityColor(String? color) {
     return switch (color) {
       'green' => _kGreen,
-      'orange' => const Color(0xFFF59E0B),
-      'red' => const Color(0xFFEF4444),
+      'orange' => const Color(0xFFD08700),
+      'red' => const Color(0xFFD64545),
       _ => _kGrey,
     };
   }

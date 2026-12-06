@@ -164,11 +164,11 @@ class _ProgramLatihanSectionState extends State<ProgramLatihanSection> {
             child: TextButton.icon(
               onPressed: _loadPrograms,
               icon: const Icon(Icons.refresh_rounded,
-                  color: Color(0xFF7C3AED), size: 16),
+                  color: Color(0xFF7C5CE6), size: 16),
               label: const Text(
                 'Coba lagi',
                 style: TextStyle(
-                  color: Color(0xFF7C3AED),
+                  color: Color(0xFF7C5CE6),
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
                 ),
@@ -263,7 +263,7 @@ class _ProgramLatihanSectionState extends State<ProgramLatihanSection> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF4C1D95).withValues(alpha: 0.3) : const Color(0xFFF3E8FF),
+              color: isDark ? const Color(0xFF4C1D95).withValues(alpha: 0.3) : const Color(0xFFF1EDFA),
               shape: BoxShape.circle,
             ),
             child: const Icon(

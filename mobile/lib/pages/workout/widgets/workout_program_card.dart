@@ -7,13 +7,13 @@ class WorkoutProgramCard extends StatelessWidget {
   const WorkoutProgramCard({super.key, required this.program});
 
   final WorkoutProgramModel program;
-  static const Color _purple = Color(0xFF7C3AED);
+  static const Color _purple = Color(0xFF7C5CE6);
 
   Widget _fallbackPlaceholder(bool isDark) {
     return Container(
       width: 60,
       height: 60,
-      color: isDark ? darkBorder : const Color(0xFFEDE9FE),
+      color: isDark ? darkBorder : const Color(0xFFF1EDFA),
       alignment: Alignment.center,
       child: const Icon(Icons.fitness_center_rounded, color: _purple, size: 24),
     );

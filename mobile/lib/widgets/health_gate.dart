@@ -90,7 +90,7 @@ class HealthGate {
                     height: 64,
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+                        colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)],
                       ),
                       shape: BoxShape.circle,
                     ),
@@ -138,7 +138,7 @@ class HealthGate {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+                          colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)],
                         ),
                         borderRadius: BorderRadius.circular(16),
                       ),

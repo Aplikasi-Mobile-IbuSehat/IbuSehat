@@ -329,8 +329,8 @@ class _AuroraPainter extends CustomPainter {
       radiusX: w * 0.55,
       radiusY: h * 0.25,
       colors: [
-        const Color(0xFFD4AAFF).withValues(alpha: 0.75),
-        const Color(0xFFE8CCFF).withValues(alpha: 0.0),
+        const Color(0xFFEDE7FF).withValues(alpha: 0.75),
+        const Color(0xFFEDE7FF).withValues(alpha: 0.0),
       ],
     );
     _drawBlob(
@@ -339,8 +339,8 @@ class _AuroraPainter extends CustomPainter {
       radiusX: w * 0.40,
       radiusY: h * 0.20,
       colors: [
-        const Color(0xFFF4AAEE).withValues(alpha: 0.65),
-        const Color(0xFFFCDDFF).withValues(alpha: 0.0),
+        const Color(0xFFFFE6EF).withValues(alpha: 0.65),
+        const Color(0xFFEDE7FF).withValues(alpha: 0.0),
       ],
     );
     _drawBlob(
@@ -349,8 +349,8 @@ class _AuroraPainter extends CustomPainter {
       radiusX: w * 0.36,
       radiusY: h * 0.18,
       colors: [
-        const Color(0xFFAADDFF).withValues(alpha: 0.55),
-        const Color(0xFFCCEEFF).withValues(alpha: 0.0),
+        const Color(0xFFE3F2FD).withValues(alpha: 0.55),
+        const Color(0xFFE3F2FD).withValues(alpha: 0.0),
       ],
     );
     _drawBlob(
@@ -359,8 +359,8 @@ class _AuroraPainter extends CustomPainter {
       radiusX: w * 0.26,
       radiusY: h * 0.13,
       colors: [
-        const Color(0xFFBB88FF).withValues(alpha: 0.55),
-        const Color(0xFFCC99FF).withValues(alpha: 0.0),
+        const Color(0xFF8B5CF6).withValues(alpha: 0.55),
+        const Color(0xFFEDE7FF).withValues(alpha: 0.0),
       ],
     );
 
