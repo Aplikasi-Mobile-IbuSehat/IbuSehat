@@ -7,6 +7,7 @@ import 'package:mobile/pages/beranda/widgets/progress_today_section.dart';
 import 'package:mobile/pages/beranda/widgets/weekly_activity_card.dart';
 import 'package:mobile/providers/progress_provider.dart';
 import 'package:mobile/providers/sleep_provider.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/services/streak_service.dart';
 import 'package:mobile/widgets/app_avatar_button.dart';
@@ -50,6 +51,12 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     _scrollController = widget.scrollController ?? ScrollController();
     WidgetsBinding.instance.addObserver(this);
     AuthService.instance.profileRevision.addListener(_fetchProfile);
+    ConnectivityService.instance.addReconnectListener(_refreshAll);
+
+    final cachedStreak = ApiCacheManager.instance.getCachedSync('streak_data');
+    if (cachedStreak is StreakData) {
+      _streakData = cachedStreak;
+    }
 
     _refreshAll();
 
@@ -116,8 +123,11 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     setState(() => _isLoadingStreak = true);
 
     try {
-      final data = await StreakService().getStreakData();
-      if (mounted) {
+      final data = await ApiCacheManager.instance.getOrFetch(
+        'streak_data',
+        () => StreakService().getStreakData(),
+      );
+      if (mounted && data is StreakData) {
         setState(() {
           _streakData = data;
           _isLoadingStreak = false;
@@ -133,6 +143,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     AuthService.instance.profileRevision.removeListener(_fetchProfile);
+    ConnectivityService.instance.removeReconnectListener(_refreshAll);
     if (widget.scrollController == null) _scrollController.dispose();
     super.dispose();
   }

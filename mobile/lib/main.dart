@@ -7,8 +7,9 @@ import 'package:provider/provider.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'package:mobile/loading_screen/loading_screen.dart';
+import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/theme/app_theme.dart';
-import 'package:mobile/services/fcm_service.dart';
+import 'package:mobile/services/supplement_reminder_service.dart';
 import 'package:mobile/pages/catat_tidur_page.dart';
 import 'package:mobile/pages/riwayat_tidur_page.dart';
 import 'package:mobile/pages/sleep/sleep_dashboard_page.dart';
@@ -67,10 +68,8 @@ Future<void> main() async {
     ),
   );
 
-  // FCM tidak kritis untuk render UI pertama → jalankan di background
-  // setelah app tampil, supaya tidak ada kemungkinan menggantung dan
-  // menyebabkan layar putih.
-  unawaited(FcmNotificationService.instance.init());
+  // Inisialisasi jadwal pengingat lokal di background agar render awal tetap instan.
+  unawaited(SupplementReminderService.instance.init());
 
   // Handle notification tap that launched the app
   WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -96,6 +95,15 @@ class MyApp extends StatelessWidget {
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
       themeAnimationDuration: Duration.zero,
+      builder: (context, child) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: AppPalette.backgroundGradient(isDark),
+          ),
+          child: child,
+        );
+      },
       home: const SplashScreen(),
       routes: {
         '/tracking': (_) => const TrackingScreen(),

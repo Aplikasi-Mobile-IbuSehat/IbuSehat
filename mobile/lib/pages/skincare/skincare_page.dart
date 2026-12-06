@@ -16,16 +16,22 @@ class _SkincarePageState extends State<SkincarePage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+    final surface = isDark ? darkSurface : lightSurface;
+    final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
+        centerTitle: true,
         title: Text(
-          'Skincare Rekomendasi',
+          'Skincare',
           style: TextStyle(
-            fontWeight: FontWeight.w900,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
             color: textPrimary,
-            letterSpacing: -0.5,
+            letterSpacing: -0.3,
           ),
         ),
         backgroundColor: Colors.transparent,
@@ -33,56 +39,81 @@ class _SkincarePageState extends State<SkincarePage> {
         scrolledUnderElevation: 0,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, color: textPrimary, size: 20),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: textPrimary,
+            size: 19,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 12),
-              _buildTypeSelector(isDark),
-              const SizedBox(height: 24),
-              _buildHeroSection(isDark),
-              const SizedBox(height: 32),
-              _buildSectionTitle('Masalah Kulit', textPrimary),
-              const SizedBox(height: 16),
-              _buildSkinProblemsHorizontal(isDark),
-              const SizedBox(height: 32),
-              _buildSectionTitle('Quick Routine', textPrimary),
-              const SizedBox(height: 16),
-              _buildQuickRoutineCard(isDark),
-              const SizedBox(height: 32),
-              _buildSectionTitle('Kandungan Aman', textPrimary),
-              const SizedBox(height: 16),
-              _buildSafeIngredientsSection(isDark),
-              const SizedBox(height: 32),
-              _buildSectionTitle('Tips Singkat', textPrimary),
-              const SizedBox(height: 16),
-              _buildQuickTipsFooter(isDark),
-              const SizedBox(height: 100),
-            ],
-          ),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.only(top: 10, bottom: bottomSafe + 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildTypeSelector(
+              surface: surface,
+              cardBorder: cardBorder,
+              textSecondary: textSecondary,
+            ),
+            const SizedBox(height: 18),
+            _buildHeroSection(surface: surface, cardBorder: cardBorder),
+            const SizedBox(height: 28),
+            _buildSectionTitle('Masalah Kulit', textPrimary),
+            const SizedBox(height: 12),
+            _buildSkinProblemsHorizontal(
+              surface: surface,
+              cardBorder: cardBorder,
+            ),
+            const SizedBox(height: 28),
+            _buildSectionTitle('Rutinitas Singkat', textPrimary),
+            const SizedBox(height: 12),
+            _buildQuickRoutineCard(
+              isDark: isDark,
+              surface: surface,
+              cardBorder: cardBorder,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            const SizedBox(height: 28),
+            _buildSectionTitle('Kandungan Aman', textPrimary),
+            const SizedBox(height: 12),
+            _buildSafeIngredientsSection(
+              surface: surface,
+              cardBorder: cardBorder,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
+            ),
+            const SizedBox(height: 28),
+            _buildSectionTitle('Tips Singkat', textPrimary),
+            const SizedBox(height: 12),
+            _buildQuickTipsFooter(
+              surface: surface,
+              cardBorder: cardBorder,
+              textPrimary: textPrimary,
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildTypeSelector(bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    
+  Widget _buildTypeSelector({
+    required Color surface,
+    required Color cardBorder,
+    required Color textSecondary,
+  }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
-        height: 50,
-        padding: const EdgeInsets.all(5),
+        height: 46,
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: surface.withValues(alpha: isDark ? 0.9 : 0.5),
+          color: surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: isDark ? darkBorder : Colors.white),
+          border: Border.all(color: cardBorder),
         ),
         child: Row(
           children: [
@@ -90,17 +121,17 @@ class _SkincarePageState extends State<SkincarePage> {
               child: _buildTypeButton(
                 title: 'Lahir Normal',
                 isActive: _isNormalDelivery,
+                textSecondary: textSecondary,
                 onTap: () => setState(() => _isNormalDelivery = true),
-                isDark: isDark,
               ),
             ),
-            const SizedBox(width: 5),
+            const SizedBox(width: 4),
             Expanded(
               child: _buildTypeButton(
                 title: 'Lahir Sesar',
                 isActive: !_isNormalDelivery,
+                textSecondary: textSecondary,
                 onTap: () => setState(() => _isNormalDelivery = false),
-                isDark: isDark,
               ),
             ),
           ],
@@ -109,99 +140,108 @@ class _SkincarePageState extends State<SkincarePage> {
     );
   }
 
-  Widget _buildTypeButton({required String title, required bool isActive, required VoidCallback onTap, required bool isDark}) {
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
-    
+  Widget _buildTypeButton({
+    required String title,
+    required bool isActive,
+    required Color textSecondary,
+    required VoidCallback onTap,
+  }) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          gradient: isActive
-              ? const LinearGradient(colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)])
-              : null,
-          color: isActive ? null : Colors.transparent,
+          gradient: isActive ? AppPalette.buttonGradient : null,
         ),
-        child: Center(
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: isActive ? Colors.white : textPrimary.withValues(alpha: 0.4),
-            ),
+        alignment: Alignment.center,
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+            color: isActive ? Colors.white : textSecondary,
+            letterSpacing: -0.1,
           ),
         ),
       ),
     );
   }
 
-  Widget _buildHeroSection(bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    
+  Widget _buildHeroSection({
+    required Color surface,
+    required Color cardBorder,
+  }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
         width: double.infinity,
-        height: 180,
+        height: 176,
         decoration: BoxDecoration(
           color: surface,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: isDark ? null : [
-            BoxShadow(
-              color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: cardBorder),
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Image.asset(
-                  _isNormalDelivery 
-                    ? 'assets/images/skincare/hero_section_normal.webp' 
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                _isNormalDelivery
+                    ? 'assets/images/skincare/hero_section_normal.webp'
                     : 'assets/images/skincare/hero_section_sesar.webp',
-                  fit: BoxFit.cover,
-                ),
+                fit: BoxFit.cover,
               ),
-              Container(
+            ),
+            Positioned.fill(
+              child: Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                     colors: [
-                      Colors.black.withValues(alpha: 0.6),
-                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.68),
+                      Colors.black.withValues(alpha: 0.18),
                     ],
                   ),
                 ),
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      _isNormalDelivery ? 'Pemulihan Kilau' : 'Perawatan Pasca Sesar',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
+                      'PANDUAN PASCA MELAHIRKAN',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
+                    Text(
+                      _isNormalDelivery
+                          ? 'Pemulihan Kilau'
+                          : 'Perawatan Pasca Sesar',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     SizedBox(
-                      width: 180,
+                      width: 210,
                       child: Text(
-                        _isNormalDelivery 
-                          ? 'Kembalikan kesehatan kulitmu setelah momen istimewa.'
-                          : 'Fokus pada penyembuhan luka dan kesehatan kulit di area operasi.',
+                        _isNormalDelivery
+                            ? 'Kembalikan kesehatan kulitmu setelah momen istimewa.'
+                            : 'Fokus pada penyembuhan luka dan kesehatan kulit di area operasi.',
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 12,
+                          color: Colors.white.withValues(alpha: 0.90),
+                          fontSize: 12.5,
                           height: 1.4,
                           fontWeight: FontWeight.w500,
                         ),
@@ -210,8 +250,8 @@ class _SkincarePageState extends State<SkincarePage> {
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -219,248 +259,335 @@ class _SkincarePageState extends State<SkincarePage> {
 
   Widget _buildSectionTitle(String title, Color textColor) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Text(
         title,
         style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w900,
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
           color: textColor,
-          letterSpacing: -0.5,
+          letterSpacing: -0.3,
         ),
       ),
     );
   }
 
-  Widget _buildSkinProblemsHorizontal(bool isDark) {
+  Widget _buildSkinProblemsHorizontal({
+    required Color surface,
+    required Color cardBorder,
+  }) {
     final sections = _isNormalDelivery ? _normalSections() : _sesarSections();
-    final problems = sections.where((s) => s['title'] != 'Rutinitas Perawatan Harian' && s['title'] != 'Rutinitas Perawatan Harian (Sesar)').toList();
-    final surface = isDark ? darkSurface : Colors.white;
+    final problems = sections
+        .where(
+          (s) =>
+              s['title'] != 'Rutinitas Perawatan Harian' &&
+              s['title'] != 'Rutinitas Perawatan Harian (Sesar)',
+        )
+        .toList();
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: List.generate(problems.length, (index) {
+    return SizedBox(
+      height: 152,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: problems.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, index) {
           final problem = problems[index];
           final color = problem['color'] as Color;
           final title = problem['title'] as String;
 
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: GestureDetector(
-              onTap: () {
-                final content = problem['contentData'] as Map<String, dynamic>;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => SkincareDetailPage(
-                      title: title,
-                      overview: content['overview'] as String,
-                      recommendations: (content['recommendations'] as List).cast<ItemDetail>(),
-                      avoid: (content['avoid'] as List).cast<String>(),
-                      tips: content['tips'] as String,
-                      themeColor: color,
-                      imagePath: problem['image'] as String,
+          return GestureDetector(
+            onTap: () {
+              final content = problem['contentData'] as Map<String, dynamic>;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => SkincareDetailPage(
+                    title: title,
+                    overview: content['overview'] as String,
+                    recommendations:
+                        (content['recommendations'] as List).cast<ItemDetail>(),
+                    avoid: (content['avoid'] as List).cast<String>(),
+                    tips: content['tips'] as String,
+                    themeColor: color,
+                    imagePath: problem['image'] as String,
+                  ),
+                ),
+              );
+            },
+            child: Container(
+              width: 224,
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: cardBorder),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Image.asset(
+                      problem['image'] as String,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        color: color,
+                      ),
                     ),
                   ),
-                );
-              },
-              child: Container(
-                width: 240,
-                height: 160,
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: isDark ? null : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 15,
-                      offset: const Offset(0, 8),
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.78),
+                          ],
+                          stops: const [0.42, 1.0],
+                        ),
+                      ),
                     ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(28),
-                  child: Stack(
-                    children: [
-                      // Background Image
-                      Positioned.fill(
-                        child: Image.asset(
-                          problem['image'] as String,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => Container(
-                            color: color.withValues(alpha: 0.1),
-                            child: Center(
-                              child: Icon(problem['icon'] as IconData, color: color, size: 48),
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Gradient Overlay
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Colors.black.withValues(alpha: 0.8),
-                              ],
-                              stops: const [0.5, 1.0],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Title Text Overlay
-                      Positioned(
-                        bottom: 16,
-                        left: 16,
-                        right: 16,
-                        child: Text(
+                  ),
+                  Positioned(
+                    bottom: 14,
+                    left: 16,
+                    right: 16,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
                           title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
                             color: Colors.white,
-                            height: 1.1,
+                            height: 1.15,
                             letterSpacing: -0.2,
                           ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        const Text(
+                          'Lihat panduan',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           );
-        }),
+        },
       ),
     );
   }
 
-  Widget _buildQuickRoutineCard(bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
-    
+  Widget _buildQuickRoutineCard({
+    required bool isDark,
+    required Color surface,
+    required Color cardBorder,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    final morningNumberColor =
+        isDark ? AppPalette.amber : AppPalette.amberDeep;
+    final nightNumberColor = isDark ? AppPalette.purple : AppPalette.lavender;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: surface,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: isDark ? null : [
-            BoxShadow(
-              color: const Color(0xFF8B5CF6).withValues(alpha: 0.08),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: cardBorder),
         ),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.auto_awesome_rounded, color: Color(0xFF8B5CF6), size: 24),
-                const SizedBox(width: 12),
-                Text(
-                  'Rutinitas Singkat',
-                  style: TextStyle(color: textPrimary, fontSize: 18, fontWeight: FontWeight.w900),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildRoutineGroupHeader(
+                      icon: Icons.wb_sunny_rounded,
+                      badgeColor: AppPalette.amber,
+                      title: 'Pagi',
+                      textPrimary: textPrimary,
+                    ),
+                    const SizedBox(height: 14),
+                    _buildRoutineStep(
+                      '1',
+                      'Bersihkan',
+                      'Gentle cleanser',
+                      morningNumberColor,
+                      textPrimary,
+                      textSecondary,
+                    ),
+                    _buildRoutineStep(
+                      '2',
+                      'Hidrasi',
+                      'Hyaluronic Acid',
+                      morningNumberColor,
+                      textPrimary,
+                      textSecondary,
+                    ),
+                    _buildRoutineStep(
+                      '3',
+                      'Proteksi',
+                      'Sunscreen',
+                      morningNumberColor,
+                      textPrimary,
+                      textSecondary,
+                      isLast: true,
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildRoutineGroupHeader(Icons.wb_sunny_rounded, 'Pagi'),
-                      const SizedBox(height: 16),
-                      _buildRoutineStep('1', 'Bersihkan', 'Gentle cleanser', isDark),
-                      _buildRoutineStep('2', 'Hidrasi', 'Hyaluronic Acid', isDark),
-                      _buildRoutineStep('3', 'Proteksi', 'Sunscreen', isDark),
-                    ],
-                  ),
+              ),
+              Container(
+                width: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 14),
+                color: cardBorder,
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildRoutineGroupHeader(
+                      icon: Icons.nightlight_round,
+                      badgeColor: AppPalette.purple,
+                      title: 'Malam',
+                      textPrimary: textPrimary,
+                    ),
+                    const SizedBox(height: 14),
+                    _buildRoutineStep(
+                      '1',
+                      'Bersihkan',
+                      'Double cleanse',
+                      nightNumberColor,
+                      textPrimary,
+                      textSecondary,
+                    ),
+                    _buildRoutineStep(
+                      '2',
+                      'Nutrisi',
+                      'Serum & Night cream',
+                      nightNumberColor,
+                      textPrimary,
+                      textSecondary,
+                    ),
+                    _buildRoutineStep(
+                      '3',
+                      'Hidrasi',
+                      'Moisturizer',
+                      nightNumberColor,
+                      textPrimary,
+                      textSecondary,
+                      isLast: true,
+                    ),
+                  ],
                 ),
-                Container(
-                  width: 1,
-                  height: 150,
-                  margin: const EdgeInsets.symmetric(horizontal: 16),
-                  color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.withValues(alpha: 0.1),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildRoutineGroupHeader(Icons.nightlight_round, 'Malam'),
-                      const SizedBox(height: 16),
-                      _buildRoutineStep('1', 'Bersihkan', 'Double cleanse', isDark),
-                      _buildRoutineStep('2', 'Nutrisi', 'Serum & Night cream', isDark),
-                      _buildRoutineStep('3', 'Hidrasi', 'Moisturizer', isDark),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildRoutineGroupHeader(IconData icon, String title) {
+  Widget _buildRoutineGroupHeader({
+    required IconData icon,
+    required Color badgeColor,
+    required String title,
+    required Color textPrimary,
+  }) {
     return Row(
       children: [
-        Icon(icon, size: 14, color: const Color(0xFF8B5CF6)),
+        Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(
+            color: badgeColor,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 15, color: Colors.white),
+        ),
         const SizedBox(width: 8),
         Text(
           title,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w900,
-            color: Color(0xFF8B5CF6),
-            letterSpacing: 1,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: textPrimary,
+            letterSpacing: -0.2,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildRoutineStep(String num, String title, String subtitle, bool isDark) {
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
-    final textSecondary = isDark ? darkTextSecondary : const Color(0xFF1F1235).withValues(alpha: 0.5);
-
+  Widget _buildRoutineStep(
+    String num,
+    String title,
+    String subtitle,
+    Color numberColor,
+    Color textPrimary,
+    Color textSecondary, {
+    bool isLast = false,
+  }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(num, style: const TextStyle(color: Color(0xFF8B5CF6), fontWeight: FontWeight.w900, fontSize: 11)),
+          SizedBox(
+            width: 18,
+            child: Text(
+              num,
+              style: TextStyle(
+                color: numberColor,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+                height: 1.35,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 6),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: TextStyle(color: textPrimary, fontWeight: FontWeight.w800, fontSize: 13)),
-                Text(subtitle, style: TextStyle(color: textSecondary, fontSize: 10)),
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: textSecondary,
+                    fontSize: 11.5,
+                    height: 1.25,
+                  ),
+                ),
               ],
             ),
           ),
@@ -469,50 +596,97 @@ class _SkincarePageState extends State<SkincarePage> {
     );
   }
 
-  Widget _buildSafeIngredientsSection(bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
-
-    final ingredients = [
-      {'name': 'Vitamin C', 'icon': Icons.brightness_high_rounded, 'color': Colors.orange},
-      {'name': 'Hyaluronic', 'icon': Icons.water_drop_rounded, 'color': Colors.blue},
-      {'name': 'Niacinamide', 'icon': Icons.verified_user_rounded, 'color': Colors.green},
-      {'name': 'Ceramides', 'icon': Icons.shield_rounded, 'color': Colors.purple},
+  Widget _buildSafeIngredientsSection({
+    required Color surface,
+    required Color cardBorder,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    const ingredients = [
+      (
+        name: 'Vitamin C',
+        benefit: 'Mencerahkan kulit',
+        color: AppPalette.orange,
+      ),
+      (
+        name: 'Hyaluronic',
+        benefit: 'Hidrasi ekstra',
+        color: AppPalette.sky,
+      ),
+      (
+        name: 'Niacinamide',
+        benefit: 'Kontrol minyak',
+        color: AppPalette.green,
+      ),
+      (
+        name: 'Ceramides',
+        benefit: 'Jaga skin barrier',
+        color: AppPalette.purple,
+      ),
     ];
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 2.2,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 2.15,
         ),
         itemCount: ingredients.length,
         itemBuilder: (context, index) {
           final item = ingredients[index];
-          final color = item['color'] as Color;
           return Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: color.withValues(alpha: isDark ? 0.2 : 0.1)),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: cardBorder),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: color.withValues(alpha: 0.1), shape: BoxShape.circle),
-                  child: Icon(item['icon'] as IconData, color: color, size: 16),
+                Row(
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: item.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: textPrimary,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(height: 3),
                 Text(
-                  item['name'] as String,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: textPrimary),
+                  item.benefit,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -522,62 +696,83 @@ class _SkincarePageState extends State<SkincarePage> {
     );
   }
 
-  Widget _buildQuickTipsFooter(bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    
+  Widget _buildQuickTipsFooter({
+    required Color surface,
+    required Color cardBorder,
+    required Color textPrimary,
+  }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
-        padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
           color: surface,
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: isDark ? null : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: cardBorder),
         ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
-            _buildTipItem(Icons.water_drop_rounded, 'Minum minimal 2.5–3 Liter air per hari untuk hidrasi kulit dari dalam.', isDark),
-            const SizedBox(height: 20),
-            _buildTipItem(Icons.auto_awesome_rounded, 'Gunakan sarung bantal berbahan sutra atau katun lembut untuk kurangi gesekan.', isDark),
+            _buildTipItem(
+              icon: Icons.water_drop_rounded,
+              badgeColor: AppPalette.sky,
+              text:
+                  'Minum minimal 2.5–3 Liter air per hari untuk hidrasi kulit dari dalam.',
+              textPrimary: textPrimary,
+            ),
+            Divider(
+              height: 1,
+              thickness: 1,
+              indent: 64,
+              endIndent: 16,
+              color: cardBorder,
+            ),
+            _buildTipItem(
+              icon: Icons.spa_rounded,
+              badgeColor: AppPalette.rose,
+              text:
+                  'Gunakan sarung bantal berbahan sutra atau katun lembut untuk kurangi gesekan.',
+              textPrimary: textPrimary,
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildTipItem(IconData icon, String text, bool isDark) {
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
-            shape: BoxShape.circle,
+  Widget _buildTipItem({
+    required IconData icon,
+    required Color badgeColor,
+    required String text,
+    required Color textPrimary,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: badgeColor,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: Colors.white, size: 17),
           ),
-          child: Icon(icon, color: const Color(0xFF8B5CF6), size: 18),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: textPrimary.withValues(alpha: 0.8),
-              height: 1.5,
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+                color: textPrimary,
+                height: 1.45,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -586,7 +781,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Hiperpigmentasi',
       'icon': Icons.brightness_3_rounded,
       'image': 'assets/images/skincare/hiperpigmentasi.webp',
-      'color': const Color(0xFFD08700),
+      'color': AppPalette.amber,
       'contentData': {
         'overview': 'Peningkatan melanin akibat perubahan hormon estrogen & progesteron selama kehamilan menyebabkan bercak gelap (melasma/chloasma) di wajah, leher, dan perut.',
         'recommendations': [
@@ -607,7 +802,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Kulit Kering & Dehidrasi',
       'icon': Icons.water_drop_outlined,
       'image': 'assets/images/skincare/kulit_kering.webp',
-      'color': const Color(0xFF1479C9),
+      'color': AppPalette.sky,
       'contentData': {
         'overview': 'Penurunan kadar hormon estrogen setelah melahirkan mengurangi kemampuan kulit mempertahankan kelembaban, menyebabkan kulit terasa kering dan kusam.',
         'recommendations': [
@@ -628,7 +823,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Jerawat Hormonal',
       'icon': Icons.bubble_chart_rounded,
       'image': 'assets/images/skincare/jerawat_hormonal.webp',
-      'color': const Color(0xFFD64545),
+      'color': AppPalette.rose,
       'contentData': {
         'overview': 'Lonjakan hormon androgen setelah melahirkan dapat memicu produksi minyak berlebih, menyebabkan jerawat di area dagu dan pipi.',
         'recommendations': [
@@ -647,7 +842,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Stretch Marks (Striae)',
       'icon': Icons.linear_scale_rounded,
       'image': 'assets/images/skincare/stretch_marks.webp',
-      'color': const Color(0xFF8B5CF6),
+      'color': AppPalette.purple,
       'contentData': {
         'overview': 'Stretch marks terbentuk akibat peregangan kulit yang cepat selama kehamilan. Berwarna merah/ungu di awal, lalu memudar menjadi putih.',
         'recommendations': [
@@ -669,7 +864,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Perawatan Bekas Luka Sesar',
       'icon': Icons.healing_rounded,
       'image': 'assets/images/skincare/bekas_luka_sesar.webp',
-      'color': const Color(0xFF8B5CF6),
+      'color': AppPalette.purple,
       'contentData': {
         'overview': 'Setelah luka operasi menutup sempurna (6-8 minggu), perawatan bekas luka dimulai untuk meminimalkan keloid dan tekstur tidak rata.',
         'recommendations': [
@@ -688,7 +883,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Perawatan Luka Operasi (Fase Awal)',
       'icon': Icons.medical_services_rounded,
       'image': 'assets/images/skincare/bekas_operasi.webp',
-      'color': const Color(0xFFD64545),
+      'color': AppPalette.rose,
       'contentData': {
         'overview': 'Luka operasi sesar perlu perawatan ketat pada 6-8 minggu pertama. Kebersihan adalah kunci penyembuhan.',
         'recommendations': [
@@ -707,7 +902,7 @@ class _SkincarePageState extends State<SkincarePage> {
       'title': 'Stretch Marks Pasca Sesar',
       'icon': Icons.linear_scale_rounded,
       'image': 'assets/images/skincare/stretch_marks_sesar.webp',
-      'color': const Color(0xFF1E9E5A),
+      'color': AppPalette.green,
       'contentData': {
         'overview': 'Perawatan stretch marks pada ibu sesar sama dengan normal, namun perlu hati-hati di sekitar area luka operasi.',
         'recommendations': [

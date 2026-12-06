@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:mobile/models/user_profile.dart';
 import 'package:mobile/pages/main_page.dart';
+import 'package:mobile/repositories/health_profile_repository.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/services/sync_service.dart';
 import 'package:mobile/theme/app_colors.dart';
 
 class OnboardingPage extends StatefulWidget {
@@ -23,11 +27,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
   static const int _maxWeightKg = 200;
   static const int _minHeightCm = 100;
   static const int _maxHeightCm = 220;
-  static const LinearGradient _primaryGradient = LinearGradient(
-    colors: [Color(0xFF8B5CF6), Color(0xFF8B5CF6)],
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-  );
 
   // Answers (start as null so nothing is pre-selected)
   Goal? _goal;
@@ -53,16 +52,25 @@ class _OnboardingPageState extends State<OnboardingPage> {
         curve: Curves.fastOutSlowIn,
       );
     } else {
-      await AuthService.instance.setOnboardingDone();
-      await AuthService.instance.syncOnboardingToBackend(healthData: {
-        if (_heightCm != null) 'height': _heightCm,
-        if (_weightKg != null) 'weight': _weightKg,
-        if (_targetWeightKg != null) 'target_weight': _targetWeightKg,
-        if (_ageYears != null) 'age': _ageYears,
-        if (_deliveryDate != null)
-          'delivery_date':
-              '${_deliveryDate!.year.toString().padLeft(4, '0')}-${_deliveryDate!.month.toString().padLeft(2, '0')}-${_deliveryDate!.day.toString().padLeft(2, '0')}',
-      });
+      await AuthService.instance.setOnboardingDone(isLocalOnly: true);
+      final user = await AuthService.instance.currentUser;
+      final deliveryStr = _deliveryDate != null
+          ? '${_deliveryDate!.year.toString().padLeft(4, '0')}-${_deliveryDate!.month.toString().padLeft(2, '0')}-${_deliveryDate!.day.toString().padLeft(2, '0')}'
+          : null;
+
+      if (user != null) {
+        final saved = await HealthProfileRepository.instance.saveLocalProfile(
+          userId: user.effectiveId,
+          height: _heightCm?.toDouble(),
+          weight: _weightKg?.toDouble(),
+          targetWeight: _targetWeightKg?.toDouble(),
+          age: _ageYears,
+          deliveryDate: deliveryStr,
+          markOnboardingDone: true,
+        );
+        await AuthService.instance.setHealthDataComplete(saved.isComplete);
+      }
+      unawaited(SyncService.instance.triggerSync());
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
@@ -82,13 +90,20 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final surface = isDark ? darkSurface : lightSurface;
+    final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
       body: Container(
         width: double.infinity,
         height: double.infinity,
-        color: lightBackground,
+        decoration: BoxDecoration(
+          gradient: AppPalette.backgroundGradient(isDark),
+        ),
         child: SafeArea(
           child: Column(
             children: [
@@ -103,8 +118,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         height: 4,
                         decoration: BoxDecoration(
                           color: index <= _currentStep
-                              ? const Color(0xFF8B5CF6)
-                              : Colors.grey.shade200,
+                              ? AppPalette.rose
+                              : (isDark ? darkBorder : AppPalette.roseSoft),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -157,17 +172,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
                           opacity: _currentStep == 0 ? 0 : 1,
                           child: Container(
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: surface,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
-                                color: Colors.grey.shade200,
+                                color: cardBorder,
                               ),
                             ),
                             child: IconButton(
                               onPressed: _previousPage,
                               icon: Icon(
                                 Icons.arrow_back_rounded,
-                                color: const Color(0xFF1F1235),
+                                color: textPrimary,
                               ),
                             ),
                           ),
@@ -179,11 +194,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       child: Container(
                         height: 56,
                         decoration: BoxDecoration(
-                          gradient: _primaryGradient,
+                          gradient: AppPalette.buttonGradient,
                           borderRadius: BorderRadius.circular(20),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
+                              color: AppPalette.rose.withValues(alpha: 0.28),
                               blurRadius: 12,
                               offset: const Offset(0, 6),
                             )
@@ -226,6 +241,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   // ── STEP 1: WELCOME & EDUCATION ───────────────────────────────────────────
   Widget _buildStep1() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+
     return Padding(
       padding: const EdgeInsets.all(32.0),
       child: Column(
@@ -246,7 +265,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             style: TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w800,
-              color: const Color(0xFF1F1235),
+              color: textPrimary,
               letterSpacing: -1,
             ),
           ),
@@ -256,7 +275,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
-              color: Colors.grey.shade600,
+              color: textSecondary,
               height: 1.5,
             ),
           ),
@@ -267,6 +286,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   // ── STEP 2: GOAL (after intro) ────────────────────────────────────────────
   Widget _buildStepGoal() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+
     return Column(
       children: [
         Expanded(
@@ -280,13 +303,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF1F1235),
+                    color: textPrimary,
                   ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   "Apa yang ingin kamu capai?",
-                  style: TextStyle(fontSize: 15, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 15, color: textSecondary),
                 ),
                 const SizedBox(height: 24),
                 _buildGoalCard("Menurunkan Berat Badan", Goal.loseWeight),
@@ -308,6 +331,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   // ── STEP 3: ACTIVITY LEVEL ────────────────────────────────────────────────
   Widget _buildStepActivity() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+
     return Column(
       children: [
         Expanded(
@@ -321,13 +348,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF1F1235),
+                    color: textPrimary,
                   ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   "Pilih tingkat aktivitas harianmu",
-                  style: TextStyle(fontSize: 15, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 15, color: textSecondary),
                 ),
                 const SizedBox(height: 24),
                 _buildActivityCard("Jarang Bergerak (Sedenter)", ActivityLevel.sedentary),
@@ -347,6 +374,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   // ── STEP 4: DELIVERY (vertical options) + Relative/Quick Date ─────────────
   Widget _buildStepDelivery() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+
     return Column(
       children: [
         Expanded(
@@ -360,7 +390,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: TextStyle(
                     fontSize: 24,
                     fontWeight: FontWeight.w800,
-                    color: const Color(0xFF1F1235),
+                    color: textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -369,7 +399,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 16,
-                    color: const Color(0xFF1F1235),
+                    color: textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -382,7 +412,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 16,
-                    color: const Color(0xFF1F1235),
+                    color: textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -504,6 +534,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
         : "Belum dipilih — geser atau ketuk angkanya";
 
     return Builder(builder: (context) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+      final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+      final surface = isDark ? darkSurface : lightSurface;
+      final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
+      final hasSelection = touched && value != null;
+
       return Column(
         children: [
           Expanded(
@@ -517,31 +554,31 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
-                      color: const Color(0xFF1F1235),
+                      color: textPrimary,
                     ),
                   ),
                   const SizedBox(height: 10),
                   Text(
                     subtitle,
-                    style: TextStyle(fontSize: 15, color: Colors.grey.shade600),
+                    style: TextStyle(fontSize: 15, color: textSecondary),
                   ),
                   const SizedBox(height: 22),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.grey.shade200),
+                      border: Border.all(color: cardBorder),
                     ),
                     child: Text(
                       displayValue,
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: touched && value != null
-                            ? const Color(0xFF1F1235)
-                            : Colors.grey.shade500,
+                        color: hasSelection
+                            ? (isDark ? AppPalette.roseGlow : AppPalette.rose)
+                            : textSecondary,
                       ),
                     ),
                   ),
@@ -550,9 +587,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     child: Container(
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: surface,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.grey.shade200),
+                        border: Border.all(color: cardBorder),
                       ),
                       child: _buildIntWheelPicker(
                         min: min,
@@ -600,12 +637,15 @@ class _OnboardingPageState extends State<OnboardingPage> {
     FixedExtentScrollController controller,
     ValueChanged<int> onChanged,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+
     return CupertinoTheme(
-      data: const CupertinoThemeData(
+      data: CupertinoThemeData(
         textTheme: CupertinoTextThemeData(
           pickerTextStyle: TextStyle(
             fontSize: 22,
-            color: Color(0xFF1F1235),
+            color: textPrimary,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -630,164 +670,36 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-
-
-  Widget _buildActivityCard(String label, ActivityLevel level) {
-    final isSelected = _activityLevel == level;
-    return GestureDetector(
-      onTap: () => setState(() => _activityLevel = level),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF8B5CF6)
-              : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected
-                ? Colors.transparent
-                : Colors.grey.shade200,
-            width: 1.5,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  )
-                ]
-              : [],
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected
-                ? Colors.white
-                : const Color(0xFF1F1235),
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGoalCard(String label, Goal goal) {
-    final isSelected = _goal == goal;
-    return GestureDetector(
-      onTap: () => setState(() => _goal = goal),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF8B5CF6)
-              : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected
-                ? Colors.transparent
-                : Colors.grey.shade200,
-            width: 1.5,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  )
-                ]
-              : [],
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected
-                ? Colors.white
-                : const Color(0xFF1F1235),
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDeliveryCard(String label, DeliveryMethod method) {
-    final isSelected = _deliveryMethod == method;
-    return GestureDetector(
-      onTap: () => setState(() => _deliveryMethod = method),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF8B5CF6)
-              : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected
-                ? Colors.transparent
-                : Colors.grey.shade200,
-            width: 1.5,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  )
-                ]
-              : [],
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected
-                ? Colors.white
-                : const Color(0xFF1F1235),
-            fontWeight: FontWeight.w600,
-            fontSize: 16,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRelativeDateRangeCard({
+  Widget _buildOptionCard({
     required String label,
-    required Duration approxSubtract,
+    required bool isSelected,
+    required VoidCallback onTap,
+    EdgeInsetsGeometry padding =
+        const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+    double fontSize = 16,
   }) {
-    final candidate = DateTime.now().subtract(approxSubtract);
-    final isSelected = _deliveryDate != null &&
-        _deliveryDate!.year == candidate.year &&
-        _deliveryDate!.month == candidate.month &&
-        _deliveryDate!.day == candidate.day;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final surface = isDark ? darkSurface : lightSurface;
+    final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
 
     return GestureDetector(
-      onTap: () => setState(() => _deliveryDate = candidate),
+      onTap: onTap,
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        padding: padding,
         decoration: BoxDecoration(
-          color: isSelected
-              ? const Color(0xFF8B5CF6)
-              : Colors.white,
+          color: isSelected ? null : surface,
+          gradient: isSelected ? AppPalette.buttonGradient : null,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected
-                ? Colors.transparent
-                : Colors.grey.shade200,
+            color: isSelected ? Colors.transparent : cardBorder,
             width: 1.5,
           ),
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
+                    color: AppPalette.rose.withValues(alpha: 0.28),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   )
@@ -800,11 +712,9 @@ class _OnboardingPageState extends State<OnboardingPage> {
               child: Text(
                 label,
                 style: TextStyle(
-                  color: isSelected
-                      ? Colors.white
-                      : const Color(0xFF1F1235),
+                  color: isSelected ? Colors.white : textPrimary,
                   fontWeight: FontWeight.w600,
-                  fontSize: 15,
+                  fontSize: fontSize,
                 ),
               ),
             ),
@@ -820,5 +730,42 @@ class _OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
+  Widget _buildActivityCard(String label, ActivityLevel level) =>
+      _buildOptionCard(
+        label: label,
+        isSelected: _activityLevel == level,
+        onTap: () => setState(() => _activityLevel = level),
+      );
 
+  Widget _buildGoalCard(String label, Goal goal) => _buildOptionCard(
+        label: label,
+        isSelected: _goal == goal,
+        onTap: () => setState(() => _goal = goal),
+      );
+
+  Widget _buildDeliveryCard(String label, DeliveryMethod method) =>
+      _buildOptionCard(
+        label: label,
+        isSelected: _deliveryMethod == method,
+        onTap: () => setState(() => _deliveryMethod = method),
+      );
+
+  Widget _buildRelativeDateRangeCard({
+    required String label,
+    required Duration approxSubtract,
+  }) {
+    final candidate = DateTime.now().subtract(approxSubtract);
+    final isSelected = _deliveryDate != null &&
+        _deliveryDate!.year == candidate.year &&
+        _deliveryDate!.month == candidate.month &&
+        _deliveryDate!.day == candidate.day;
+
+    return _buildOptionCard(
+      label: label,
+      isSelected: isSelected,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      fontSize: 15,
+      onTap: () => setState(() => _deliveryDate = candidate),
+    );
+  }
 }

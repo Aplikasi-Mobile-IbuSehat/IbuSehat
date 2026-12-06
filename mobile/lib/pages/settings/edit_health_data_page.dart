@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:mobile/models/sync_status.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
+import 'package:mobile/repositories/health_profile_repository.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/services/sync_service.dart';
 import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/widgets/app_page_background.dart';
 import 'package:mobile/widgets/custom_toast.dart';
@@ -17,6 +23,7 @@ class EditHealthDataPage extends StatefulWidget {
 }
 
 class _EditHealthDataPageState extends State<EditHealthDataPage> {
+  static const String _profileCacheKey = 'user_health_profile';
   final _formKey = GlobalKey<FormState>();
 
   final _targetWeightController = TextEditingController();
@@ -29,11 +36,22 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
   bool _isSaving = false;
   String? _loadError;
 
+  /// True setelah pengguna mengubah isian, agar data dari server tidak menimpanya.
+  bool _userEdited = false;
+
   static final _oneDecimal = NumberFormat('0.0', 'id');
 
   @override
   void initState() {
     super.initState();
+    for (final c in [
+      _targetWeightController,
+      _currentWeightController,
+      _ageController,
+      _heightController,
+    ]) {
+      c.addListener(_markEdited);
+    }
     _loadProfile();
     // Ringkasan "Selisih Target" ikut berubah saat angka diketik.
     _targetWeightController.addListener(_refresh);
@@ -47,6 +65,10 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     _ageController.dispose();
     _heightController.dispose();
     super.dispose();
+  }
+
+  void _markEdited() {
+    if (!_isLoading) _userEdited = true;
   }
 
   void _refresh() {
@@ -77,25 +99,55 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     return value.toString();
   }
 
+  /// Offline-first: isi dari SQLite lokal (atau cache) lebih dulu, lalu
+  /// segarkan dari server bila tersedia.
   Future<void> _loadProfile() async {
     setState(() {
       _isLoading = true;
       _loadError = null;
     });
 
+    final user = await AuthService.instance.currentUser;
+    final userId = user?.effectiveId;
+
+    HealthProfileLocal? localProfile;
+    if (userId != null) {
+      localProfile = await HealthProfileRepository.instance.getProfile(userId);
+    }
+    if (!mounted) return;
+
+    if (localProfile != null && localProfile.hasAnyHealthField) {
+      _fillForm(localProfile.toMap());
+    } else {
+      final cached = await ApiCacheManager.instance.getCached(_profileCacheKey);
+      if (!mounted) return;
+      if (cached is Map<String, dynamic>) _fillForm(cached);
+    }
+    // Form kosong tetap ditampilkan agar bisa diisi saat offline.
+    _userEdited = false;
+    setState(() => _isLoading = false);
+
+    if (userId == null) return;
+    if (localProfile != null && localProfile.syncStatus != SyncStatus.synced) {
+      return; // masih ada perubahan lokal yang belum terkirim
+    }
+
     try {
-      final data = await AuthService.instance.fetchProfile();
-      if (!mounted) return;
+      final remote = await AuthService.instance.fetchProfile();
+      final saved = await HealthProfileRepository.instance.upsertFromServer(
+        userId,
+        remote,
+      );
+      if (saved != null && saved.isComplete) {
+        await AuthService.instance.setHealthDataComplete(true);
+      }
+      if (!mounted || _userEdited) return;
       setState(() {
-        _fillForm(data);
-        _isLoading = false;
+        _fillForm(remote);
+        _userEdited = false;
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _loadError = e.toString().replaceFirst('Exception: ', '');
-      });
+    } catch (_) {
+      // Tetap memakai data lokal saat offline atau server tidak merespons.
     }
   }
 
@@ -110,17 +162,32 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
       return;
     }
 
+    final user = await AuthService.instance.currentUser;
+    if (user == null) {
+      if (mounted) {
+        CustomToast.show(
+          context,
+          'Anda belum login. Silakan masuk kembali.',
+          isError: true,
+        );
+      }
+      return;
+    }
+
     setState(() => _isSaving = true);
 
     try {
       // Koma desimal (50,1) diterima; ubah ke titik sebelum di-parse.
-      await AuthService.instance.updateHealthProfile(
+      final saved = await HealthProfileRepository.instance.saveLocalProfile(
+        userId: user.effectiveId,
         height: _parse(_heightController)!,
         weight: _parse(_currentWeightController)!,
         targetWeight: _parse(_targetWeightController)!,
         age: int.parse(_ageController.text.trim()),
         deliveryDate: _formatDate(_deliveryDate),
       );
+      await AuthService.instance.setHealthDataComplete(saved.isComplete);
+      unawaited(SyncService.instance.triggerSync());
       if (!mounted) return;
       CustomToast.show(context, 'Data kesehatan berhasil diperbarui');
       Navigator.pop(context, true);
@@ -164,6 +231,7 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
       },
     );
     if (picked != null && picked != _deliveryDate) {
+      _userEdited = true;
       setState(() => _deliveryDate = picked);
     }
   }

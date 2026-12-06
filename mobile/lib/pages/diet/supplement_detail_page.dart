@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:mobile/models/supplement.dart';
 import 'package:mobile/theme/app_colors.dart';
-import 'package:mobile/services/fcm_service.dart';
+import 'package:mobile/services/supplement_reminder_service.dart';
 
 class SupplementDetailPage extends StatefulWidget {
   final Supplement supplement;
@@ -19,6 +19,8 @@ class SupplementDetailPage extends StatefulWidget {
 }
 
 class _SupplementDetailPageState extends State<SupplementDetailPage> {
+  static const Color _brandAccent = AppPalette.rose;
+
   TimeOfDay? _selectedTime;
 
   @override
@@ -28,15 +30,20 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
   }
 
   void _save() {
-    final finalSupplement = widget.supplement.copyWith(reminderTime: _selectedTime);
+    final finalSupplement = widget.supplement.copyWith(
+      reminderTime: _selectedTime,
+      clearReminderTime: _selectedTime == null,
+    );
     Navigator.pop(context, finalSupplement);
   }
 
-  // ── Time picker — slides up from bottom ─────────────────────────────────
-  void _showTimePickerSheet(bool isDark, Color background, Color surface, Color textPrimary, Color textSecondary) {
-    TimeOfDay tempTime = _selectedTime ?? TimeOfDay.now();
-    final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
-    const kPrimary = Color(0xFF7C5CE6);
+  void _showTimePickerSheet(
+    bool isDark,
+    Color surface,
+    Color textPrimary,
+    Color hairline,
+  ) {
+    final tempTime = _selectedTime ?? TimeOfDay.now();
 
     showModalBottomSheet<void>(
       context: context,
@@ -48,8 +55,10 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
       builder: (ctx) {
         int tempHour = tempTime.hour;
         int tempMinute = tempTime.minute;
-        final hourController = FixedExtentScrollController(initialItem: tempHour);
-        final minuteController = FixedExtentScrollController(initialItem: tempMinute);
+        final hourController =
+            FixedExtentScrollController(initialItem: tempHour);
+        final minuteController =
+            FixedExtentScrollController(initialItem: tempMinute);
 
         return StatefulBuilder(
           builder: (ctx, setModalState) {
@@ -57,19 +66,20 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Handle bar
                   const SizedBox(height: 12),
                   Container(
-                    width: 40,
+                    width: 36,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: isDark ? darkBorder : Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
+                      color: hairline,
+                      borderRadius: BorderRadius.circular(99),
                     ),
                   ),
-                  // Header row
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -78,7 +88,9 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
                           child: Text(
                             'Batal',
                             style: TextStyle(
-                              color: isDark ? darkTextSecondary : Colors.grey.shade500,
+                              color: isDark
+                                  ? darkTextSecondary
+                                  : lightTextSecondary,
                               fontWeight: FontWeight.w600,
                               fontSize: 15,
                             ),
@@ -95,17 +107,21 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
                         TextButton(
                           onPressed: () async {
                             Navigator.pop(ctx);
-                            await FcmNotificationService.instance.checkAndPromptPermission(context);
+                            await SupplementReminderService.instance
+                                .checkAndPromptPermission(context);
                             if (mounted) {
                               setState(() {
-                                _selectedTime = TimeOfDay(hour: tempHour, minute: tempMinute);
+                                _selectedTime = TimeOfDay(
+                                  hour: tempHour,
+                                  minute: tempMinute,
+                                );
                               });
                             }
                           },
                           child: const Text(
                             'Simpan',
                             style: TextStyle(
-                              color: kPrimary,
+                              color: _brandAccent,
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
@@ -114,9 +130,8 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
                       ],
                     ),
                   ),
-                  Divider(height: 1, color: border),
+                  Divider(height: 1, color: hairline),
                   const SizedBox(height: 8),
-                  // Wheel picker with highlight strip
                   SizedBox(
                     height: 180,
                     child: Stack(
@@ -128,7 +143,9 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
                           child: Container(
                             height: 48,
                             decoration: BoxDecoration(
-                              color: kPrimary.withValues(alpha: isDark ? 0.18 : 0.08),
+                              color: _brandAccent.withValues(
+                                alpha: isDark ? 0.18 : 0.08,
+                              ),
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
@@ -144,22 +161,33 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
                                 perspective: 0.004,
                                 diameterRatio: 1.4,
                                 physics: const FixedExtentScrollPhysics(),
-                                onSelectedItemChanged: (v) => setModalState(() => tempHour = v),
+                                onSelectedItemChanged: (v) =>
+                                    setModalState(() => tempHour = v),
                                 childDelegate: ListWheelChildBuilderDelegate(
                                   childCount: 24,
                                   builder: (ctx, i) {
                                     final isSelected = tempHour == i;
                                     return Center(
                                       child: AnimatedDefaultTextStyle(
-                                        duration: const Duration(milliseconds: 180),
+                                        duration:
+                                            const Duration(milliseconds: 180),
                                         style: TextStyle(
                                           fontSize: isSelected ? 30 : 22,
-                                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w400,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w800
+                                              : FontWeight.w400,
                                           color: isSelected
-                                              ? kPrimary
-                                              : (isDark ? darkTextSecondary : Colors.grey.shade400),
+                                              ? _brandAccent
+                                              : (isDark
+                                                  ? darkTextSecondary
+                                                  : Colors.grey.shade400),
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                         ),
-                                        child: Text(i.toString().padLeft(2, '0')),
+                                        child: Text(
+                                          i.toString().padLeft(2, '0'),
+                                        ),
                                       ),
                                     );
                                   },
@@ -182,22 +210,33 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
                                 perspective: 0.004,
                                 diameterRatio: 1.4,
                                 physics: const FixedExtentScrollPhysics(),
-                                onSelectedItemChanged: (v) => setModalState(() => tempMinute = v),
+                                onSelectedItemChanged: (v) =>
+                                    setModalState(() => tempMinute = v),
                                 childDelegate: ListWheelChildBuilderDelegate(
                                   childCount: 60,
                                   builder: (ctx, i) {
                                     final isSelected = tempMinute == i;
                                     return Center(
                                       child: AnimatedDefaultTextStyle(
-                                        duration: const Duration(milliseconds: 180),
+                                        duration:
+                                            const Duration(milliseconds: 180),
                                         style: TextStyle(
                                           fontSize: isSelected ? 30 : 22,
-                                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w400,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w800
+                                              : FontWeight.w400,
                                           color: isSelected
-                                              ? kPrimary
-                                              : (isDark ? darkTextSecondary : Colors.grey.shade400),
+                                              ? _brandAccent
+                                              : (isDark
+                                                  ? darkTextSecondary
+                                                  : Colors.grey.shade400),
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                         ),
-                                        child: Text(i.toString().padLeft(2, '0')),
+                                        child: Text(
+                                          i.toString().padLeft(2, '0'),
+                                        ),
                                       ),
                                     );
                                   },
@@ -219,19 +258,30 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
     );
   }
 
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final background = isDark ? darkBackground : const Color(0xFFF2F2F7);
-    final surface = isDark ? darkSurface : Colors.white;
+    final surface = isDark ? darkSurface : lightSurface;
+    final hairline =
+        isDark ? const Color(0xFF2E2A36) : const Color(0xFFEAE6F0);
+    final isLogged = widget.supplement.logId != null &&
+        widget.supplement.logId!.isNotEmpty;
+
+    final hasPackaging =
+        !widget.isManual && widget.supplement.packaging.trim().isNotEmpty;
+    final hasComposition =
+        !widget.isManual && widget.supplement.composition.trim().isNotEmpty;
+    final hasRules =
+        !widget.isManual && widget.supplement.rules.trim().isNotEmpty;
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
 
     return Scaffold(
-      backgroundColor: background,
+      backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
-        backgroundColor: background,
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -239,328 +289,406 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
           'Detail Suplemen',
           style: TextStyle(
             fontSize: 17,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             color: textPrimary,
-            letterSpacing: -0.2,
+            letterSpacing: -0.3,
           ),
         ),
         centerTitle: true,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: textPrimary),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            size: 19,
+            color: textPrimary,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
-        actions: [
-        TextButton(
-          onPressed: _save,
-          child: Text(
-            // Kalau supplement sudah punya logId berarti sedang edit, bukan tambah
-            widget.supplement.logId != null ? 'Simpan' : 'Tambah',
-            style: const TextStyle(
-              color: Color(0xFF8B5CF6),
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      ],
       ),
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(20, 12, 20, bottomSafe + 96),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: _buildHeroImage(isDark, surface, textSecondary),
+            // 1. Clean Hero Card (Product Image + Title)
+            _buildHeroCard(
+              isDark: isDark,
+              surface: surface,
+              hairline: hairline,
+              textPrimary: textPrimary,
+              textSecondary: textSecondary,
             ),
-            
-            // Name & source
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            const SizedBox(height: 20),
+
+            // 2. Pengingat & Kemasan (Single Inset Grouped Card)
+            Text(
+              'Jadwal & Kemasan',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: textSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: hairline),
+              ),
+              clipBehavior: Clip.antiAlias,
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    widget.supplement.name,
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                      color: textPrimary,
-                      letterSpacing: -0.5,
-                      height: 1.2,
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () {
+                        if (!isLogged) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Tambahkan suplemen ke log terlebih dahulu untuk mengatur pengingat.',
+                              ),
+                              behavior: SnackBarBehavior.floating,
+                              duration: Duration(seconds: 3),
+                            ),
+                          );
+                          return;
+                        }
+                        _showTimePickerSheet(
+                          isDark,
+                          surface,
+                          textPrimary,
+                          hairline,
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 15,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Pengingat Harian',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w500,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                  if (!isLogged) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Tersedia setelah ditambahkan ke log',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (isLogged && _selectedTime != null) ...[
+                              Text(
+                                _selectedTime!.format(context),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: _brandAccent,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                onTap: () =>
+                                    setState(() => _selectedTime = null),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ] else ...[
+                              Text(
+                                isLogged ? 'Atur waktu' : 'Terkunci',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: isLogged ? _brandAccent : textSecondary,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: textSecondary.withValues(alpha: 0.6),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                  if (widget.supplement.source.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.supplement.source,
-                      style: TextStyle(fontSize: 14, color: textSecondary),
+                  if (hasPackaging) ...[
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 18,
+                      endIndent: 18,
+                      color: hairline,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 15,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Kemasan',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                              color: textPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Text(
+                              widget.supplement.packaging,
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w500,
+                                color: textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
               ),
             ),
 
-            const SizedBox(height: 28),
-
-            // Info sections
-            if (!widget.isManual) ...[
-              _buildInfoSection('KOMPOSISI', widget.supplement.composition, surface, textPrimary, textSecondary),
-              _buildInfoSection('KEMASAN', widget.supplement.packaging, surface, textPrimary, textSecondary),
-              _buildInfoSection('ATURAN KONSUMSI', widget.supplement.rules, surface, textPrimary, textSecondary),
-            ],
-
-            // Reminder section
-            _buildSectionHeader('PENGINGAT', textSecondary),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: _buildReminderTile(isDark, background, surface, textPrimary, textSecondary),
-            ),
-
-            const SizedBox(height: 60),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeroImage(bool isDark, Color surface, Color textSecondary) {
-    final imageUrl = widget.supplement.imageUrl;
-    return Container(
-      width: double.infinity,
-      height: 240,
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: isDark ? null : [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: imageUrl != null && imageUrl.isNotEmpty
-            ? CachedNetworkImage(
-                imageUrl: imageUrl,
-                fit: BoxFit.contain, // centered, not cropped
-                alignment: Alignment.center,
-                placeholder: (context, url) => Center(
-                  child: CircularProgressIndicator(strokeWidth: 2, color: textSecondary),
+            // 3. Informasi Produk (Single Unified Card, clean editorial typography)
+            if (hasComposition || hasRules) ...[
+              const SizedBox(height: 20),
+              Text(
+                'Informasi Produk',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: textSecondary,
                 ),
-                errorWidget: (context, url, error) => _buildImageFallback(surface, textSecondary),
-              )
-            : _buildImageFallback(surface, textSecondary),
-      ),
-    );
-  }
-
-  Widget _buildImageFallback(Color surface, Color textSecondary) {
-    return Container(
-      color: surface,
-      child: Center(
-        child: Icon(Icons.medication_rounded, size: 80, color: textSecondary.withValues(alpha: 0.5)),
-      ),
-    );
-  }
-
-  Widget _buildInfoSection(String title, String content, Color surface, Color textPrimary, Color textSecondary) {
-    if (content.trim().isEmpty) return const SizedBox();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildSectionHeader(title, textSecondary),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              content,
-              style: TextStyle(fontSize: 15, height: 1.55, fontWeight: FontWeight.w400, color: textPrimary),
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-      ],
-    );
-  }
-
-  Widget _buildSectionHeader(String label, Color textSecondary) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: textSecondary, letterSpacing: 0.6),
-      ),
-    );
-  }
-
-Widget _buildReminderTile(bool isDark, Color background, Color surface,
-    Color textPrimary, Color textSecondary) {
-  // Supplement harus sudah di-log (punya logId) sebelum pengingat bisa diatur
-  final bool isLogged = widget.supplement.logId != null && widget.supplement.logId!.isNotEmpty;
-
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      // Tile untuk memilih waktu
-      GestureDetector(
-        onTap: () {
-          if (!isLogged) {
-            // Tampilkan pesan — harus tambah ke log dulu
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Tambahkan suplemen ke log terlebih dahulu untuk mengatur pengingat.',
+              ),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: hairline),
                 ),
-                behavior: SnackBarBehavior.floating,
-                duration: Duration(seconds: 3),
-              ),
-            );
-            return;
-          }
-          _showTimePickerSheet(isDark, background, surface, textPrimary, textSecondary);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: isLogged ? surface : (isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF7F7F7)),
-            borderRadius: BorderRadius.circular(12),
-            border: isLogged
-                ? null
-                : Border.all(
-                    color: isDark ? const Color(0xFF333333) : const Color(0xFFE5E5EA),
-                    width: 1,
-                  ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                isLogged ? Icons.access_time_rounded : Icons.lock_outline_rounded,
-                size: 20,
-                color: isLogged
-                    ? const Color(0xFF8B5CF6)
-                    : (isDark ? const Color(0xFF555555) : Colors.grey.shade400),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Waktu Konsumsi',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: isLogged
-                            ? textPrimary
-                            : (isDark ? const Color(0xFF555555) : Colors.grey.shade400),
+                    if (hasComposition)
+                      Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Komposisi',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              widget.supplement.composition,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                height: 1.55,
+                                color: textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      isLogged
-                          ? (_selectedTime != null
-                              ? _selectedTime!.format(context)
-                              : 'Belum diatur')
-                          : 'Tambah ke log dulu',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDark ? const Color(0xFF444444) : Colors.grey.shade400,
+                    if (hasComposition && hasRules)
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 18,
+                        endIndent: 18,
+                        color: hairline,
                       ),
-                    ),
+                    if (hasRules)
+                      Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Aturan Konsumsi',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              widget.supplement.rules,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                height: 1.55,
+                                color: textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                 ),
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: isLogged
-                    ? textSecondary
-                    : (isDark ? const Color(0xFF444444) : Colors.grey.shade300),
-              ),
             ],
+
+          ],
+        ),
+      ),
+    ),
+          // Floating transparent sticky pill button (tetap di bawah layar, tidak ikut naik saat keyboard muncul)
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: bottomSafe + 16,
+            child: _buildStickyPillButton(isLogged: isLogged),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStickyPillButton({required bool isLogged}) {
+    return SizedBox(
+      height: 54,
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: _save,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _brandAccent,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          shape: const StadiumBorder(),
+        ),
+        child: Text(
+          isLogged ? 'Simpan Perubahan' : 'Tambahkan ke Suplemen Saya',
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
           ),
         ),
       ),
+    );
+  }
 
-      // Info badge jika belum di-log
-      if (!isLogged) ...[
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1A1A1A) : const Color(0xFFF2F2F7),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFE5E5EA),
+  Widget _buildHeroCard({
+    required bool isDark,
+    required Color surface,
+    required Color hairline,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    final imageUrl = widget.supplement.imageUrl;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            height: 190,
+            decoration: BoxDecoration(
+              color: isDark ? darkBackground : const Color(0xFFF6F5FA),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: imageUrl != null && imageUrl.isNotEmpty
+                  ? CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
+                      placeholder: (context, url) => Center(
+                        child: Icon(
+                          Icons.medication_rounded,
+                          size: 44,
+                          color: textSecondary.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      errorWidget: (context, url, error) =>
+                          _buildImageFallback(textSecondary),
+                    )
+                  : _buildImageFallback(textSecondary),
             ),
           ),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline_rounded, size: 15,
-                  color: isDark ? const Color(0xFF555555) : Colors.grey.shade400),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Tekan "Tambah" di pojok kanan atas, lalu atur pengingat.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? const Color(0xFF555555) : Colors.grey.shade500,
-                    height: 1.4,
-                  ),
-                ),
+          const SizedBox(height: 16),
+          if (widget.supplement.source.isNotEmpty) ...[
+            Text(
+              widget.supplement.source,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: textSecondary,
               ),
-            ],
+            ),
+            const SizedBox(height: 4),
+          ],
+          Text(
+            widget.supplement.name,
+            style: TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w700,
+              color: textPrimary,
+              letterSpacing: -0.4,
+              height: 1.25,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+  }
 
-      // Badge pengingat aktif — hanya tampil jika sudah di-log dan ada waktu
-      if (isLogged && _selectedTime != null) ...[
-        const SizedBox(height: 12),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 0),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: const Color(0xFF8B5CF6).withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.25)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.notifications_active_rounded,
-                  size: 18, color: Color(0xFF8B5CF6)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Pengingat aktif pukul ${_selectedTime!.format(context)}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF8B5CF6),
-                  ),
-                ),
-              ),
-              // Tombol hapus pengingat
-              GestureDetector(
-                onTap: () => setState(() => _selectedTime = null),
-                child: const Icon(Icons.close_rounded,
-                    size: 16, color: Color(0xFF8B5CF6)),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ],
-  );
-}
+  Widget _buildImageFallback(Color textSecondary) {
+    return Center(
+      child: Icon(
+        Icons.medication_rounded,
+        size: 64,
+        color: textSecondary.withValues(alpha: 0.4),
+      ),
+    );
+  }
 }

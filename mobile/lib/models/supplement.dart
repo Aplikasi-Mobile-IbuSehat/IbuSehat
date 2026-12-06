@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/models/sync_status.dart';
 
 class Supplement {
   final String? logId;
@@ -9,13 +10,17 @@ class Supplement {
   final bool isSystemRecommendation;
   final bool isTaken;
 
-  // New Fields
   final String composition;
   final String dosageForm;
   final String packaging;
   final String rules;
   final String source;
   final String? imageUrl;
+
+  final String? localId;
+  final int? serverId;
+  final SyncStatus syncStatus;
+  final DateTime? createdAt;
 
   Supplement({
     this.logId,
@@ -31,6 +36,10 @@ class Supplement {
     this.rules = 'Gunakan sesuai anjuran dokter atau petunjuk pada kemasan',
     this.source = '',
     this.imageUrl,
+    this.localId,
+    this.serverId,
+    this.syncStatus = SyncStatus.synced,
+    this.createdAt,
   });
 
   Supplement copyWith({
@@ -39,6 +48,7 @@ class Supplement {
     String? name,
     String? description,
     TimeOfDay? reminderTime,
+    bool clearReminderTime = false,
     bool? isSystemRecommendation,
     bool? isTaken,
     String? composition,
@@ -47,14 +57,20 @@ class Supplement {
     String? rules,
     String? source,
     String? imageUrl,
+    String? localId,
+    int? serverId,
+    SyncStatus? syncStatus,
+    DateTime? createdAt,
   }) {
     return Supplement(
       logId: logId ?? this.logId,
       id: id ?? this.id,
       name: name ?? this.name,
       description: description ?? this.description,
-      reminderTime: reminderTime ?? this.reminderTime,
-      isSystemRecommendation: isSystemRecommendation ?? this.isSystemRecommendation,
+      reminderTime:
+          clearReminderTime ? null : (reminderTime ?? this.reminderTime),
+      isSystemRecommendation:
+          isSystemRecommendation ?? this.isSystemRecommendation,
       isTaken: isTaken ?? this.isTaken,
       composition: composition ?? this.composition,
       dosageForm: dosageForm ?? this.dosageForm,
@@ -62,6 +78,10 @@ class Supplement {
       rules: rules ?? this.rules,
       source: source ?? this.source,
       imageUrl: imageUrl ?? this.imageUrl,
+      localId: localId ?? this.localId,
+      serverId: serverId ?? this.serverId,
+      syncStatus: syncStatus ?? this.syncStatus,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 
@@ -69,8 +89,9 @@ class Supplement {
     Map<String, dynamic> json, {
     String? baseUrl,
   }) {
-    final rawImage = (json['gambar'] ?? json['image_url'] ?? '').toString().trim();
-    final resolvedImage = _resolveImageUrl(rawImage, baseUrl);
+    final rawImage =
+        (json['gambar'] ?? json['image_url'] ?? '').toString().trim();
+    final resolvedImage = resolveImageUrl(rawImage, baseUrl);
 
     return Supplement(
       id: (json['id'] ?? '').toString(),
@@ -85,16 +106,37 @@ class Supplement {
     );
   }
 
+  factory Supplement.fromCatalogRow(
+    Map<String, Object?> row, {
+    String? baseUrl,
+  }) {
+    final rawImage = (row['image_url'] ?? '').toString().trim();
+    return Supplement(
+      id: (row['id'] ?? '').toString(),
+      name: (row['name'] ?? '').toString(),
+      composition: (row['composition'] ?? '').toString(),
+      dosageForm: (row['dosage_form'] ?? '').toString(),
+      packaging: (row['packaging'] ?? '').toString(),
+      rules: (row['usage_rule'] ?? '').toString(),
+      source: (row['source'] ?? '').toString(),
+      imageUrl: resolveImageUrl(rawImage, baseUrl),
+    );
+  }
+
   factory Supplement.fromLogJson(
     Map<String, dynamic> json, {
     String? baseUrl,
   }) {
     final rawImage = (json['gambar'] ?? '').toString().trim();
-    final resolvedImage = _resolveImageUrl(rawImage, baseUrl);
-    final reminder = _parseReminderTime(json['reminder_time']?.toString());
+    final resolvedImage = resolveImageUrl(rawImage, baseUrl);
+    final reminder = parseReminderTime(json['reminder_time']?.toString());
+    final parsedServerId = int.tryParse(json['id']?.toString() ?? '');
+    final rawUuid = json['client_uuid']?.toString();
 
     return Supplement(
-      logId: (json['id'] ?? '').toString(),
+      logId: (json['id'] ?? rawUuid ?? '').toString(),
+      localId: (rawUuid != null && rawUuid.isNotEmpty) ? rawUuid : null,
+      serverId: parsedServerId,
       id: (json['supplement_id'] ?? '').toString(),
       name: (json['nama_suplemen'] ?? '').toString(),
       composition: (json['komposisi'] ?? '').toString(),
@@ -104,10 +146,41 @@ class Supplement {
       imageUrl: resolvedImage,
       reminderTime: reminder,
       isTaken: json['is_taken'] == true || json['is_taken']?.toString() == '1',
+      syncStatus: SyncStatus.synced,
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'].toString())
+          : null,
     );
   }
 
-  static TimeOfDay? _parseReminderTime(String? value) {
+  factory Supplement.fromLocalLogRow(
+    Map<String, Object?> row, {
+    String? baseUrl,
+  }) {
+    final localId = (row['local_id'] ?? '').toString();
+    final serverId = (row['server_id'] as num?)?.toInt();
+    final rawImage = (row['gambar'] ?? '').toString().trim();
+    return Supplement(
+      logId: serverId?.toString() ?? localId,
+      localId: localId,
+      serverId: serverId,
+      id: (row['supplement_id'] ?? '').toString(),
+      name: (row['nama_suplemen'] ?? '').toString(),
+      composition: (row['komposisi'] ?? '').toString(),
+      packaging: (row['kemasan'] ?? '').toString(),
+      rules: (row['aturan_pakai'] ?? '').toString(),
+      source: (row['source'] ?? '').toString(),
+      imageUrl: resolveImageUrl(rawImage, baseUrl),
+      reminderTime: parseReminderTime(row['reminder_time']?.toString()),
+      isTaken: (row['is_taken'] as num?)?.toInt() == 1,
+      syncStatus: SyncStatus.fromString(row['sync_status'] as String?),
+      createdAt: row['created_at'] != null
+          ? DateTime.tryParse(row['created_at'].toString())
+          : null,
+    );
+  }
+
+  static TimeOfDay? parseReminderTime(String? value) {
     if (value == null || value.isEmpty) return null;
     final parts = value.split(':');
     if (parts.length < 2) return null;
@@ -118,12 +191,23 @@ class Supplement {
     return TimeOfDay(hour: hour, minute: minute);
   }
 
-  static String? _resolveImageUrl(String value, String? baseUrl) {
+  static String? formatReminderTime(TimeOfDay? value) {
+    if (value == null) return null;
+    final hh = value.hour.toString().padLeft(2, '0');
+    final mm = value.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
+  static String? resolveImageUrl(String value, String? baseUrl) {
     if (value.isEmpty) return null;
-    if (value.startsWith('http://') || value.startsWith('https://')) return value;
+    if (value.startsWith('http://') || value.startsWith('https://')) {
+      return value;
+    }
     if (baseUrl == null || baseUrl.isEmpty) return value;
 
-    final normalizedBase = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    final normalizedBase = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
     final normalizedValue = value.replaceAll('\\', '/').trim();
 
     if (normalizedValue.startsWith('/')) {

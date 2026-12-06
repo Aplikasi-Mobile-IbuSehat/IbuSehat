@@ -33,9 +33,14 @@ class TrackingNotifications {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
-  static Future<void> init(GlobalKey<NavigatorState> navigatorKey) async {
-    _navigatorKey = navigatorKey;
-    if (!_supported) return;
+  /// Dipakai juga oleh pengingat suplemen (satu plugin untuk seluruh app).
+  static FlutterLocalNotificationsPlugin get plugin => _plugin;
+
+  static bool _initialized = false;
+
+  /// Menginisialisasi plugin sekali saja; aman dipanggil berulang.
+  static Future<void> ensureInitialized() async {
+    if (_initialized || !_supported) return;
 
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     // Jangan minta izin notifikasi saat aplikasi dibuka; izin diminta
@@ -54,6 +59,14 @@ class TrackingNotifications {
       initSettings,
       onDidReceiveNotificationResponse: _onNotificationResponse,
     );
+    _initialized = true;
+  }
+
+  static Future<void> init(GlobalKey<NavigatorState> navigatorKey) async {
+    _navigatorKey = navigatorKey;
+    if (!_supported) return;
+
+    await ensureInitialized();
 
     final android = _plugin
         .resolvePlatformSpecificImplementation<

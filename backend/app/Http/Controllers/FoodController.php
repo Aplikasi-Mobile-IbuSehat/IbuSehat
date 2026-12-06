@@ -20,11 +20,13 @@ class FoodController extends Controller
     public function index(Request $request)
     {
         $validated = $request->validate([
-            'search'   => ['nullable', 'string', 'max:120'],
-            'kategori' => ['nullable', 'string', 'max:100'],
-            'match_mode' => ['nullable', 'string', Rule::in(['prefix', 'contains'])],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
-            'page'     => ['nullable', 'integer', 'min:1'],
+            'search'        => ['nullable', 'string', 'max:120'],
+            'kategori'      => ['nullable', 'string', 'max:100'],
+            'match_mode'    => ['nullable', 'string', Rule::in(['prefix', 'contains'])],
+            'updated_since' => ['nullable', 'date'],
+            'order_by'      => ['nullable', 'string', Rule::in(['name', 'id'])],
+            'per_page'      => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page'          => ['nullable', 'integer', 'min:1'],
         ]);
 
         $query = Food::query()->select([
@@ -35,49 +37,52 @@ class FoodController extends Controller
             DB::raw('fat as lemak_g'),
             DB::raw('carbohydrate as karbo_g'),
             DB::raw('protein as protein_g'),
+            'updated_at',
         ]);
 
-        // Filter by category
         if (!empty($validated['kategori'])) {
             $query->where('category', $validated['kategori']);
         }
 
-        // Full-text substring search on food name
+        if (!empty($validated['updated_since'])) {
+            $query->where('updated_at', '>', \Illuminate\Support\Carbon::parse($validated['updated_since']));
+        }
+
         if (!empty($validated['search'])) {
             $keyword = trim($validated['search']);
             $matchMode = $validated['match_mode'] ?? 'prefix';
 
             if ($matchMode === 'contains') {
-                // Lebih fleksibel, tapi bisa lebih berat saat data besar.
                 $query->where('name', 'like', '%' . $keyword . '%');
             } else {
-                // Default prefix search agar index B-Tree tetap efektif.
                 $query->where('name', 'like', $keyword . '%');
             }
         }
 
         $perPage = $validated['per_page'] ?? 20;
         $page = $validated['page'] ?? 1;
+        $orderBy = $validated['order_by'] ?? 'name';
+        $catalogMeta = CatalogSyncController::foodsMeta();
 
-        // Generate dynamic cache key based on query parameters
-        $cacheKey = 'foods_' . md5(json_encode($validated) . '_' . $page);
+        // Key includes catalog version so items added via Gemini invalidate stale pages immediately.
+        $cacheKey = 'foods_' . $catalogMeta['version'] . '_' . md5(json_encode($validated) . '_' . $page);
 
-        // Cache for 60 minutes (3600 seconds)
-        $foods = Cache::remember($cacheKey, 3600, function () use ($query, $perPage) {
-            return $query->orderBy('name')->paginate($perPage);
+        $foods = Cache::remember($cacheKey, 3600, function () use ($query, $perPage, $orderBy) {
+            return $query->orderBy($orderBy)->paginate($perPage);
         });
 
-        // Add appends outside of cache so pagination links correctly include current query
         $foods->appends($request->query());
 
         return response()->json([
             'success' => true,
             'data'    => $foods->items(),
             'meta'    => [
-                'current_page' => $foods->currentPage(),
-                'last_page'    => $foods->lastPage(),
-                'per_page'     => $foods->perPage(),
-                'total'        => $foods->total(),
+                'current_page'    => $foods->currentPage(),
+                'last_page'       => $foods->lastPage(),
+                'per_page'        => $foods->perPage(),
+                'total'           => $foods->total(),
+                'catalog_version' => $catalogMeta['version'],
+                'max_updated_at'  => $catalogMeta['max_updated_at'],
             ],
         ]);
     }

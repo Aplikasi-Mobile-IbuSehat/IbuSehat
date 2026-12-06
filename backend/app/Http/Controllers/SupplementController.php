@@ -20,12 +20,19 @@ class SupplementController extends Controller
     public function index(Request $request)
     {
         $validated = $request->validate([
-            'search' => ['nullable', 'string', 'max:120'],
-            'source' => ['nullable', 'string', 'max:100'],
-            'match_mode' => ['nullable', 'string', \Illuminate\Validation\Rule::in(['prefix', 'contains'])],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
-            'page' => ['nullable', 'integer', 'min:1'],
+            'search'        => ['nullable', 'string', 'max:120'],
+            'source'        => ['nullable', 'string', 'max:100'],
+            'match_mode'    => ['nullable', 'string', \Illuminate\Validation\Rule::in(['prefix', 'contains'])],
+            'updated_since' => ['nullable', 'date'],
+            'order_by'      => ['nullable', 'string', \Illuminate\Validation\Rule::in(['name', 'id'])],
+            'per_page'      => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page'          => ['nullable', 'integer', 'min:1'],
         ]);
+
+        $baseImgUrl = url('images/suplement');
+        $imageExpr = DB::connection()->getDriverName() === 'sqlite'
+            ? DB::raw("CASE WHEN image IS NOT NULL AND image != '' THEN CASE WHEN image LIKE 'http%' THEN image ELSE '{$baseImgUrl}/' || image END ELSE NULL END as gambar")
+            : DB::raw("IF(image IS NOT NULL AND image != '', IF(image LIKE 'http%', image, CONCAT('{$baseImgUrl}/', image)), NULL) as gambar");
 
         $query = Supplement::query()->select([
             'id',
@@ -35,8 +42,13 @@ class SupplementController extends Controller
             DB::raw('packaging as kemasan'),
             DB::raw('usage_rule as aturan_pakai'),
             DB::raw("'Halodoc' as sumber"),
-            DB::raw("IF(image IS NOT NULL, CONCAT('" . url('images/suplement') . "/', image), NULL) as gambar"),
+            $imageExpr,
+            'updated_at',
         ]);
+
+        if (!empty($validated['updated_since'])) {
+            $query->where('updated_at', '>', \Illuminate\Support\Carbon::parse($validated['updated_since']));
+        }
 
         if (!empty($validated['search'])) {
             $keyword = trim($validated['search']);
@@ -50,23 +62,27 @@ class SupplementController extends Controller
 
         $perPage = $validated['per_page'] ?? 20;
         $page = $validated['page'] ?? 1;
+        $orderBy = $validated['order_by'] ?? 'name';
+        $catalogMeta = CatalogSyncController::supplementsMeta();
 
-        $cacheKey = 'supplements_' . md5(json_encode($validated) . '_' . $page);
+        $cacheKey = 'supplements_' . $catalogMeta['version'] . '_' . md5(json_encode($validated) . '_' . $page);
 
-        $supplements = Cache::remember($cacheKey, 3600, function () use ($query, $perPage) {
-            return $query->orderBy('name')->paginate($perPage);
+        $supplements = Cache::remember($cacheKey, 3600, function () use ($query, $perPage, $orderBy) {
+            return $query->orderBy($orderBy)->paginate($perPage);
         });
 
         $supplements->appends($request->query());
 
         return response()->json([
             'success' => true,
-            'data' => $supplements->items(),
-            'meta' => [
-                'current_page' => $supplements->currentPage(),
-                'last_page' => $supplements->lastPage(),
-                'per_page' => $supplements->perPage(),
-                'total' => $supplements->total(),
+            'data'    => $supplements->items(),
+            'meta'    => [
+                'current_page'    => $supplements->currentPage(),
+                'last_page'       => $supplements->lastPage(),
+                'per_page'        => $supplements->perPage(),
+                'total'           => $supplements->total(),
+                'catalog_version' => $catalogMeta['version'],
+                'max_updated_at'  => $catalogMeta['max_updated_at'],
             ],
         ]);
     }

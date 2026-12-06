@@ -92,15 +92,14 @@ class _SleepDashboardPageState extends State<SleepDashboardPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? darkBackground : lightBackground;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
     final surface = isDark ? darkSurface : lightSurface;
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: bg,
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(

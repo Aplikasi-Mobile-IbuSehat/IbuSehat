@@ -5,6 +5,7 @@ import 'package:mobile/pages/progress/widgets/berat_card.dart';
 import 'package:mobile/pages/progress/widgets/weekly_bar_card.dart';
 import 'package:provider/provider.dart';
 import 'package:mobile/providers/progress_provider.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/widgets/app_avatar_button.dart';
 import 'package:mobile/widgets/app_page_background.dart';
@@ -26,9 +27,13 @@ class _ProgressPageState extends State<ProgressPage> {
   /// Tinggi isi terkecil (kartu atas, berat, dan grafik minimum).
   static const double _minContentHeight = 650;
 
+  /// Dinaikkan saat internet kembali agar kartu memuat ulang datanya.
+  int _localRefreshSeed = 0;
+
   @override
   void initState() {
     super.initState();
+    ConnectivityService.instance.addReconnectListener(_onReconnected);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<ProgressProvider>().fetchSummary();
@@ -36,12 +41,24 @@ class _ProgressPageState extends State<ProgressPage> {
     });
   }
 
+  void _onReconnected() {
+    if (!mounted) return;
+    setState(() => _localRefreshSeed++);
+    context.read<ProgressProvider>().fetchSummary(forceRefresh: true);
+  }
+
   @override
   void didUpdateWidget(ProgressPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.refreshToken != widget.refreshToken) {
-      setState(() {});
+      setState(() => _localRefreshSeed++);
     }
+  }
+
+  @override
+  void dispose() {
+    ConnectivityService.instance.removeReconnectListener(_onReconnected);
+    super.dispose();
   }
 
   @override
@@ -59,10 +76,14 @@ class _ProgressPageState extends State<ProgressPage> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Expanded(child: LangkahCard()),
+                Expanded(
+                  child: LangkahCard(key: ValueKey('langkah_${widget.refreshToken + _localRefreshSeed}')),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: ScoreTidurCard(key: ValueKey(widget.refreshToken)),
+                  child: ScoreTidurCard(
+                    key: ValueKey('tidur_${widget.refreshToken + _localRefreshSeed}'),
+                  ),
                 ),
               ],
             ),

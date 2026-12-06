@@ -110,4 +110,13 @@ abstract final class AppPalette {
     end: Alignment.bottomRight,
     colors: [Color(0xFF231C3F), Color(0xFF2D2150), Color(0xFF3A1F48)],
   );
+
+  static LinearGradient backgroundGradient(bool isDark) =>
+      isDark ? nightGradient : pageGradient;
+
+  static Color pageTopColor(bool isDark) =>
+      isDark ? nightGradient.colors.first : pageGradient.colors.first;
+
+  static Color pageBottomColor(bool isDark) =>
+      isDark ? nightGradient.colors.last : pageGradient.colors.last;
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/models/sleep_latest_model.dart';
 import 'package:mobile/pages/sleep/sleep_dashboard_page.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/sleep_service.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/pages/progress/widgets/stat_tile.dart';
@@ -13,6 +14,8 @@ class ScoreTidurCard extends StatefulWidget {
 }
 
 class _ScoreTidurCardState extends State<ScoreTidurCard> {
+  static const String _cacheKey = 'sleep_latest_score';
+
   final _sleepService = SleepService();
   SleepLatestModel? _latest;
   bool _loading = true;
@@ -20,22 +23,32 @@ class _ScoreTidurCardState extends State<ScoreTidurCard> {
   @override
   void initState() {
     super.initState();
+    // Tampilkan data tersimpan dulu agar kartu tetap terisi saat offline.
+    final cached = ApiCacheManager.instance.getCachedSync(_cacheKey);
+    if (cached is SleepLatestModel) {
+      _latest = cached;
+      _loading = false;
+    }
     _loadLatest();
   }
 
-  Future<void> _loadLatest() async {
-    setState(() => _loading = true);
+  Future<void> _loadLatest({bool forceRefresh = false}) async {
+    if (mounted) setState(() => _loading = _latest == null);
     try {
-      final latest = await _sleepService.fetchLatestLog();
+      final latest = await ApiCacheManager.instance.getOrFetch(
+        _cacheKey,
+        () => _sleepService.fetchLatestLog(),
+        forceRefresh: forceRefresh,
+      );
       if (!mounted) return;
       setState(() {
-        _latest = latest;
+        if (latest is SleepLatestModel) _latest = latest;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _latest = const SleepLatestModel(hasData: false);
+        _latest ??= const SleepLatestModel(hasData: false);
         _loading = false;
       });
     }
@@ -46,7 +59,7 @@ class _ScoreTidurCardState extends State<ScoreTidurCard> {
       context,
       MaterialPageRoute<void>(builder: (_) => const SleepDashboardPage()),
     ).then((_) {
-      if (mounted) _loadLatest();
+      if (mounted) _loadLatest(forceRefresh: true);
     });
   }
 

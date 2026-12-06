@@ -10,6 +10,8 @@ import 'package:mobile/pages/chatbot/chatbot_page.dart';
 import 'package:mobile/pages/settings/bmi_calculator/bmi_calculator_page.dart';
 import 'package:mobile/pages/settings/edit_health_data_page.dart';
 import 'package:mobile/pages/skincare/skincare_page.dart';
+import 'package:mobile/providers/progress_provider.dart';
+import 'package:mobile/providers/sleep_provider.dart';
 import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/services/streak_service.dart';
 import 'package:mobile/theme/app_colors.dart';
@@ -17,6 +19,7 @@ import 'package:mobile/theme/app_theme.dart';
 import 'package:mobile/widgets/app_page_background.dart';
 import 'package:mobile/widgets/health_gate.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:provider/provider.dart';
 
 const _danger = Color(0xFFD64545);
 const _dangerSoft = Color(0xFFFFF1F2);
@@ -278,10 +281,14 @@ class _SettingsPageState extends State<SettingsPage>
 
   Future<void> _handleLogout() async {
     final navigator = Navigator.of(context);
+    final progressProvider = context.read<ProgressProvider>();
+    final sleepProvider = context.read<SleepProvider>();
     final confirmed = await _showLogoutBottomSheet();
     if (confirmed != true || !mounted) return;
 
     await AuthService.instance.signOut();
+    progressProvider.clear();
+    sleepProvider.clear();
     navigator.pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const AuthPage()),
       (_) => false,

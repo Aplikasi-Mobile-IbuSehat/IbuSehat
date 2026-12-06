@@ -2,14 +2,20 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile/config/api_config.dart';
+import 'package:mobile/database/local_database.dart';
+import 'package:mobile/repositories/health_profile_repository.dart';
 import 'package:mobile/services/api_cache_manager.dart';
-import 'package:mobile/services/fcm_service.dart';
+import 'package:mobile/services/supplement_reminder_service.dart';
+import 'package:mobile/services/sync_service.dart';
+import 'package:mobile/services/water_intake_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
 sealed class AuthResult {
   const AuthResult();
@@ -29,6 +35,7 @@ class AuthFailure extends AuthResult {
 }
 
 class AuthUser {
+  final int? id;
   final String name;
   final String email;
   final String? avatarUrl;
@@ -39,12 +46,17 @@ class AuthUser {
   final bool healthDataComplete;
 
   const AuthUser({
+    this.id,
     required this.name,
     required this.email,
     this.avatarUrl,
     this.isOnboardingDone = false,
     this.healthDataComplete = false,
   });
+
+  /// Server user_id when known; deterministic negative fallback per email for offline legacy sessions.
+  int get effectiveId =>
+      id ?? (-((email.trim().toLowerCase().hashCode) & 0x3fffffff) - 1);
 
   /// Pakai `health_data_complete` dari API; kalau tidak ada, hitung dari
   /// field kesehatan dengan rentang validasi yang sama seperti form.
@@ -76,7 +88,11 @@ class AuthUser {
 
     if (name == null || email == null) return null;
 
+    final parsedId =
+        json['id'] != null ? int.tryParse(json['id'].toString()) : null;
+
     return AuthUser(
+      id: parsedId,
       name: name,
       email: email,
       avatarUrl: json['avatar'] as String?,
@@ -86,6 +102,7 @@ class AuthUser {
   }
 
   Map<String, dynamic> toJson() => {
+        if (id != null) 'id': id,
         'name': name,
         'email': email,
         'avatar': avatarUrl,
@@ -93,8 +110,13 @@ class AuthUser {
         'health_data_complete': healthDataComplete,
       };
 
-  AuthUser copyWith({bool? isOnboardingDone, bool? healthDataComplete}) =>
+  AuthUser copyWith({
+    int? id,
+    bool? isOnboardingDone,
+    bool? healthDataComplete,
+  }) =>
       AuthUser(
+        id: id ?? this.id,
         name: name,
         email: email,
         avatarUrl: avatarUrl,
@@ -146,6 +168,7 @@ class AuthService extends ChangeNotifier {
   bool get healthDataCompleteSync => _cachedUser?.healthDataComplete ?? false;
 
   final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
+  fb_auth.FirebaseAuth get _firebaseAuth => fb_auth.FirebaseAuth.instance;
   static Future<void>? _googleInitFuture;
 
   Future<void> _ensureGoogleInitialized() async {
@@ -153,26 +176,30 @@ class AuthService extends ChangeNotifier {
       return _googleInitFuture;
     }
 
-    // ── WEB (aktif) ─────────────────────────────────────────────────────
-    // Di browser plugin memakai Google Identity Services. Client ID dikirim
-    // sebagai `clientId`; `serverClientId` tidak didukung di web.
-    _googleInitFuture = _googleSignIn.initialize(
-      clientId: ApiConfig.googleServerClientId.isEmpty
-          ? null
-          : ApiConfig.googleServerClientId,
-    );
+    final webClientId = ApiConfig.googleServerClientId.isEmpty
+        ? null
+        : ApiConfig.googleServerClientId;
 
-    // ── MOBILE (Android/iOS) — dinonaktifkan sementara, JANGAN DIHAPUS ──
-    // Untuk mengaktifkan lagi login mobile: hapus blok WEB di atas dan
-    // buka komentar blok ini.
-    //
-    // _googleInitFuture = _googleSignIn.initialize(
-    //   serverClientId: ApiConfig.googleServerClientId.isEmpty
-    //       ? null
-    //       : ApiConfig.googleServerClientId,
-    // );
+    if (kIsWeb) {
+      // ── WEB ───────────────────────────────────────────────────────────
+      // Di browser plugin memakai Google Identity Services. Client ID
+      // dikirim sebagai `clientId`; `serverClientId` tidak didukung di web.
+      _googleInitFuture = _googleSignIn.initialize(clientId: webClientId);
+    } else {
+      // ── MOBILE (Android/iOS) ──────────────────────────────────────────
+      // `serverClientId` harus berisi WEB client ID (bukan Android client
+      // ID) supaya id_token yang dihasilkan bisa diverifikasi backend.
+      _googleInitFuture = _googleSignIn.initialize(serverClientId: webClientId);
+    }
 
-    return _googleInitFuture;
+    // Kalau inisialisasi gagal, reset supaya bisa dicoba lagi (tidak
+    // terjebak di Future error yang ter-cache selamanya).
+    try {
+      await _googleInitFuture;
+    } catch (_) {
+      _googleInitFuture = null;
+      rethrow;
+    }
   }
 
   // ================= TOKEN =================
@@ -209,10 +236,18 @@ class AuthService extends ChangeNotifier {
 
   // ================= USER =================
 
+  static String _onboardingKeyForEmail(String email) =>
+      '${_onboardingDoneKey}_${email.trim().toLowerCase()}';
+
   Future<void> _saveUser(AuthUser? user) async {
+    if (user?.id != null) {
+      final tempId =
+          -((user!.email.trim().toLowerCase().hashCode) & 0x3fffffff) - 1;
+      await _migrateTempUserRowsIfAny(tempId, user.id!);
+    }
+
     _cachedUser = user;
 
-    // Beritahu semua listener (widget) bahwa user telah berubah.
     userNotifier.value = user;
     notifyListeners();
 
@@ -220,14 +255,46 @@ class AuthService extends ChangeNotifier {
 
     if (user == null) {
       await prefs.remove(_userJsonKey);
+      await prefs.remove(_onboardingDoneKey);
       return;
     }
 
     await prefs.setString(_userJsonKey, jsonEncode(user.toJson()));
 
     if (user.isOnboardingDone) {
-      await prefs.setBool(_onboardingDoneKey, true);
+      await prefs.setBool(_onboardingKeyForEmail(user.email), true);
     }
+  }
+
+  Future<void> _migrateTempUserRowsIfAny(int tempUserId, int realUserId) async {
+    if (tempUserId == realUserId) return;
+    try {
+      final db = await LocalDatabase.instance.database;
+      for (final table in const [
+        'food_logs_local',
+        'water_intakes_local',
+        'supplement_logs_local',
+      ]) {
+        await db.update(
+          table,
+          {'user_id': realUserId},
+          where: 'user_id = ?',
+          whereArgs: [tempUserId],
+        );
+      }
+      await db.update(
+        'health_profiles_local',
+        {'user_id': realUserId},
+        where: 'user_id = ?',
+        whereArgs: [tempUserId],
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      await db.delete(
+        'health_profiles_local',
+        where: 'user_id = ?',
+        whereArgs: [tempUserId],
+      );
+    } catch (_) {}
   }
 
   Future<AuthUser?> get currentUser async {
@@ -262,19 +329,20 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<bool> get isOnboardingDone async {
-    final prefs = await SharedPreferences.getInstance();
-    final local = prefs.getBool(_onboardingDoneKey) ?? false;
     final user = await currentUser;
-    final remote = user?.isOnboardingDone ?? false;
-    return local || remote;
+    if (user == null) return false;
+    if (user.isOnboardingDone) return true;
+
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_onboardingKeyForEmail(user.email)) ?? false;
   }
 
   Future<void> setOnboardingDone({bool isLocalOnly = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_onboardingDoneKey, true);
-
-    if (_cachedUser != null) {
-      _cachedUser = _cachedUser!.copyWith(isOnboardingDone: true);
+    final user = _cachedUser ?? await currentUser;
+    if (user != null) {
+      await prefs.setBool(_onboardingKeyForEmail(user.email), true);
+      await _saveUser(user.copyWith(isOnboardingDone: true));
     }
 
     if (!isLocalOnly) {
@@ -308,6 +376,9 @@ class AuthService extends ChangeNotifier {
   }
 
   /// Perbarui flag kelengkapan data kesehatan di cache + beri tahu listener.
+  Future<void> setHealthDataComplete(bool value) =>
+      _setHealthDataComplete(value);
+
   Future<void> _setHealthDataComplete(bool value) async {
     final user = _cachedUser ?? await currentUser;
     if (user == null || user.healthDataComplete == value) return;
@@ -354,13 +425,29 @@ class AuthService extends ChangeNotifier {
         return;
       }
 
+      final parsedId = decoded['id'] != null
+          ? int.tryParse(decoded['id'].toString())
+          : _cachedUser?.id;
+
+      bool localComplete = false;
+      bool localOnboarding = false;
+      if (parsedId != null) {
+        final localProfile = await HealthProfileRepository.instance
+            .upsertFromServer(parsedId, decoded);
+        localComplete = localProfile?.isComplete ?? false;
+        localOnboarding = localProfile?.isOnboardingDone ?? false;
+      }
+
       await _saveUser(
         AuthUser(
+          id: parsedId,
           name: decoded['name'] ?? 'Pengguna',
           email: decoded['email'] ?? '',
           avatarUrl: decoded['avatar'],
-          isOnboardingDone: decoded['is_onboarding_done'] == true,
-          healthDataComplete: AuthUser.parseHealthDataComplete(decoded),
+          isOnboardingDone:
+              decoded['is_onboarding_done'] == true || localOnboarding,
+          healthDataComplete:
+              AuthUser.parseHealthDataComplete(decoded) || localComplete,
         ),
       );
     } catch (e) {
@@ -373,9 +460,15 @@ class AuthService extends ChangeNotifier {
   /// Return true kalau token memang expired & sudah ditangani.
   Future<bool> _handleAuthExpiry(int statusCode) async {
     if (statusCode == 401) {
-      _log('Token expired/invalid — clearing local session');
+      _log('Token expired/invalid: clearing local session');
+      await SyncService.instance.onSessionEnded();
+      await SupplementReminderService.instance.cancelAllReminders();
+      WaterIntakeService.instance.clearCache();
       await _saveToken(null);
       await _saveUser(null);
+      try {
+        await _firebaseAuth.signOut();
+      } catch (_) {}
       return true;
     }
     return false;
@@ -521,13 +614,13 @@ class AuthService extends ChangeNotifier {
     return (data?['weight'] as num?)?.toDouble() ?? weight;
   }
 
-  // ================= GOOGLE LOGIN =================
+  // ================= GOOGLE + FIREBASE LOGIN =================
 
-  // ── WEB (aktif) ───────────────────────────────────────────────────────
+  // ── WEB ───────────────────────────────────────────────────────────────
   // Di browser, Google mewajibkan tombol resmi Google Identity Services
   // (lihat AuthPage): `authenticate()` tidak tersedia di web. Hasil login
-  // datang lewat stream [googleAuthEvents], lalu id_token-nya ditukar ke
-  // token Sanctum lewat [signInWithGoogleAccount].
+  // datang lewat stream [googleAuthEvents], lalu ditukar menjadi sesi
+  // Firebase Authentication -> Firebase ID Token -> Sanctum Token.
 
   /// Siapkan Google Identity Services. Panggil sebelum tombol dirender.
   Future<void> initGoogleSignInWeb() => _ensureGoogleInitialized();
@@ -536,30 +629,92 @@ class AuthService extends ChangeNotifier {
   Stream<GoogleSignInAuthenticationEvent> get googleAuthEvents =>
       _googleSignIn.authenticationEvents;
 
-  /// Selesaikan login setelah user memilih akun di tombol Google (web).
-  Future<AuthResult> signInWithGoogleAccount(GoogleSignInAccount account) {
-    final idToken = account.authentication.idToken;
-    if (idToken == null || idToken.isEmpty) {
-      return Future.value(
-        const AuthFailure('Tidak mendapat id_token dari Google.'),
-      );
+  /// Selesaikan login setelah user memilih akun di Google (web & mobile):
+  /// 1. Buat credential Google untuk Firebase Authentication.
+  /// 2. Masuk ke Firebase Auth (`signInWithCredential`).
+  /// 3. Ambil Firebase ID Token (`getIdToken(true)`).
+  /// 4. Kirim Firebase ID Token ke Laravel untuk ditukar dengan Sanctum Token.
+  Future<AuthResult> signInWithGoogleAccount(GoogleSignInAccount account) async {
+    final googleIdToken = account.authentication.idToken;
+    if (googleIdToken == null || googleIdToken.isEmpty) {
+      return const AuthFailure('Tidak mendapat id_token dari Google.');
     }
-    return _loginWithGoogleIdToken(idToken);
+
+    try {
+      final credential = fb_auth.GoogleAuthProvider.credential(
+        idToken: googleIdToken,
+      );
+      final userCredential =
+          await _firebaseAuth.signInWithCredential(credential);
+      final firebaseUser = userCredential.user ?? _firebaseAuth.currentUser;
+
+      if (firebaseUser == null) {
+        return const AuthFailure('Gagal mendapatkan sesi pengguna Firebase.');
+      }
+
+      final firebaseIdToken = await firebaseUser.getIdToken(true);
+      if (firebaseIdToken == null || firebaseIdToken.isEmpty) {
+        return const AuthFailure('Gagal mendapatkan Firebase ID Token.');
+      }
+
+      return _loginWithFirebaseIdToken(firebaseIdToken);
+    } on fb_auth.FirebaseAuthException catch (e) {
+      _log('FirebaseAuthException: ${e.code} ${e.message}');
+      return AuthFailure(
+        'Autentikasi Firebase gagal: ${e.message ?? e.code}',
+      );
+    } catch (e) {
+      _log('Firebase signInWithCredential error: $e');
+      return AuthFailure('Gagal masuk ke Firebase Authentication: $e');
+    }
   }
 
-  /// Tukar id_token Google dengan token Sanctum di backend.
-  Future<AuthResult> _loginWithGoogleIdToken(String idToken) async {
+  // ── MOBILE (Android/iOS) ──────────────────────────────────────────────
+  Future<AuthResult> signInWithGoogle() async {
+    if (ApiConfig.googleServerClientId.isEmpty) {
+      return const AuthFailure('GOOGLE_WEB_CLIENT_ID belum di-set di ApiConfig.');
+    }
+
+    try {
+      await _ensureGoogleInitialized();
+    } catch (e) {
+      _log('Google init error: $e');
+      return AuthFailure('Gagal inisialisasi Google Sign-In: $e');
+    }
+
+    final GoogleSignInAccount account;
+
+    try {
+      account = await _googleSignIn.authenticate();
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        return const AuthCancelled();
+      }
+      _log('Google authenticate error: ${e.code} ${e.description}');
+      return AuthFailure('Google Sign-In gagal: ${e.description ?? e.code.name}');
+    } catch (e) {
+      _log('Google authenticate error: $e');
+      return AuthFailure('Kesalahan Google Sign-In: $e');
+    }
+
+    return signInWithGoogleAccount(account);
+  }
+
+  /// Kirim Firebase ID Token ke Laravel backend (`POST /api/auth/firebase`)
+  /// untuk diverifikasi dengan Firebase Admin SDK dan ditukar menjadi
+  /// Laravel Sanctum API Token.
+  Future<AuthResult> _loginWithFirebaseIdToken(String firebaseIdToken) async {
     http.Response response;
 
     try {
       response = await http
           .post(
-            Uri.parse('${ApiConfig.apiBaseUrl}/auth/google'),
+            Uri.parse('${ApiConfig.apiBaseUrl}/auth/firebase'),
             headers: const {
               'Content-Type': 'application/json',
               'Accept': 'application/json',
             },
-            body: jsonEncode({'id_token': idToken}),
+            body: jsonEncode({'id_token': firebaseIdToken}),
           )
           .timeout(const Duration(seconds: 30));
     } on SocketException {
@@ -591,119 +746,36 @@ class AuthService extends ChangeNotifier {
       return const AuthFailure('Token tidak ditemukan.');
     }
 
+    ApiCacheManager.instance.clearAll();
+    WaterIntakeService.instance.clearCache();
+
     await _saveToken(sanctumToken);
 
     final userMap = body['user'];
     if (userMap is Map<String, dynamic>) {
       final user = AuthUser.fromJson(userMap);
-      if (user != null) await _saveUser(user);
+      if (user != null) {
+        await _saveUser(user);
+        if (user.id != null) {
+          await HealthProfileRepository.instance
+              .upsertFromServer(user.id!, userMap);
+        }
+      }
     }
 
-    // Upload FCM token setelah login — tidak boleh menggagalkan login.
-    unawaited(FcmNotificationService.instance.uploadTokenAfterLogin());
+    unawaited(SupplementReminderService.instance.syncRemindersForActiveUser());
+    unawaited(SyncService.instance.onSessionStarted());
 
     return const AuthSuccess();
   }
 
-  // ── MOBILE (Android/iOS) — dinonaktifkan sementara, JANGAN DIHAPUS ────
-  // Kode asli login Google untuk mobile. Untuk mengaktifkan lagi: buka
-  // komentar method di bawah, kembalikan blok MOBILE di
-  // _ensureGoogleInitialized() dan tombol MOBILE di AuthPage.
-  //
-  // Future<AuthResult> signInWithGoogle() async {
-  //   if (ApiConfig.googleServerClientId.isEmpty) {
-  //     return const AuthFailure('GOOGLE_WEB_CLIENT_ID belum di-set di ApiConfig.');
-  //   }
-  //
-  //   try {
-  //     await _ensureGoogleInitialized();
-  //   } catch (e) {
-  //     return AuthFailure('Gagal inisialisasi Google Sign-In: $e');
-  //   }
-  //
-  //   final GoogleSignInAccount account;
-  //
-  //   try {
-  //     account = await _googleSignIn.authenticate();
-  //   } on GoogleSignInException catch (e) {
-  //     if (e.code == GoogleSignInExceptionCode.canceled) {
-  //       return const AuthCancelled();
-  //     }
-  //     return AuthFailure('Google Sign-In gagal: ${e.description ?? e.code}');
-  //   } catch (e) {
-  //     return AuthFailure('Kesalahan Google Sign-In: $e');
-  //   }
-  //
-  //   final idToken = account.authentication.idToken;
-  //   if (idToken == null || idToken.isEmpty) {
-  //     return const AuthFailure('Tidak mendapat id_token dari Google.');
-  //   }
-  //
-  //   // ================= KIRIM KE BACKEND =================
-  //
-  //   http.Response response;
-  //
-  //   try {
-  //     response = await http
-  //         .post(
-  //           Uri.parse('${ApiConfig.apiBaseUrl}/auth/google'),
-  //           headers: const {
-  //             'Content-Type': 'application/json',
-  //             'Accept': 'application/json',
-  //           },
-  //           body: jsonEncode({'id_token': idToken}),
-  //         )
-  //         .timeout(const Duration(seconds: 30));
-  //   } on SocketException {
-  //     return const AuthFailure('Tidak bisa terhubung ke server.');
-  //   } on TimeoutException {
-  //     return const AuthFailure('Server tidak merespons. Coba lagi.');
-  //   } catch (e) {
-  //     return AuthFailure('Kesalahan jaringan: $e');
-  //   }
-  //
-  //   Map<String, dynamic> body;
-  //
-  //   try {
-  //     final decoded = jsonDecode(response.body);
-  //     if (decoded is! Map<String, dynamic>) {
-  //       return const AuthFailure('Response server tidak valid.');
-  //     }
-  //     body = decoded;
-  //   } catch (_) {
-  //     return const AuthFailure('Response server bukan JSON.');
-  //   }
-  //
-  //   if (response.statusCode != 200) {
-  //     return AuthFailure(body['message']?.toString() ?? 'Login gagal.');
-  //   }
-  //
-  //   final sanctumToken = body['token'];
-  //   if (sanctumToken == null || (sanctumToken as String).isEmpty) {
-  //     return const AuthFailure('Token tidak ditemukan.');
-  //   }
-  //
-  //   await _saveToken(sanctumToken);
-  //
-  //   final userMap = body['user'];
-  //   if (userMap is Map<String, dynamic>) {
-  //     final user = AuthUser.fromJson(userMap);
-  //     if (user != null) await _saveUser(user);
-  //   }
-  //
-  //   // Upload FCM token setelah login — tidak boleh menggagalkan login
-  //   // kalau gagal, jadi tidak di-await blocking & dibungkus try/catch
-  //   // (uploadTokenAfterLogin sendiri sudah aman terhadap error).
-  //   unawaited(FcmNotificationService.instance.uploadTokenAfterLogin());
-  //
-  //   return const AuthSuccess();
-  // }
-
   // ================= LOGOUT =================
 
   Future<void> signOut() async {
-    // clear cache aplikasi
+    await SyncService.instance.onSessionEnded();
+    await SupplementReminderService.instance.cancelAllReminders();
     ApiCacheManager.instance.clearAll();
+    WaterIntakeService.instance.clearCache();
 
     final t = await token;
 
@@ -723,6 +795,12 @@ class AuthService extends ChangeNotifier {
 
     await _saveToken(null);
     await _saveUser(null);
+
+    try {
+      await _firebaseAuth.signOut();
+    } catch (e) {
+      _log('Firebase logout error: $e');
+    }
 
     try {
       await _googleSignIn.signOut();

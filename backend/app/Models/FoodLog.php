@@ -8,6 +8,7 @@ class FoodLog extends Model
 {
     protected $fillable = [
         'user_id',
+        'client_uuid',
         'makanan_id',
         'nama_makanan',
         'weight',
