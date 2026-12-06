@@ -9,6 +9,7 @@ class SupplementLog extends Model
 {
     protected $fillable = [
         'user_id',
+        'client_uuid',
         'supplement_id',
         'nama_suplemen',
         'komposisi',

@@ -23,6 +23,12 @@ return [
         'redirect'          => env('GOOGLE_REDIRECT_URI'),
     ],
 
+    'firebase' => [
+        'project_id'    => env('FIREBASE_PROJECT_ID', 'ibusehat-7905b'),
+        'credentials'   => env('FIREBASE_CREDENTIALS', storage_path('firebase/ibusehat-7905b-firebase-adminsdk-fbsvc-9656275e49.json')),
+        'check_revoked' => env('FIREBASE_CHECK_REVOKED', false),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

@@ -3,53 +3,90 @@
 namespace App\Http\Controllers;
 
 use App\Models\FoodLog;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class FoodLogController extends Controller
 {
-    /**
-     * Display a listing of logged foods for the authenticated user.
-     */
+    private static ?bool $hasClientUuidColumn = null;
+
+    private function supportsClientUuid(): bool
+    {
+        if (self::$hasClientUuidColumn === null) {
+            try {
+                self::$hasClientUuidColumn = Schema::hasColumn('food_logs', 'client_uuid');
+            } catch (\Throwable) {
+                self::$hasClientUuidColumn = false;
+            }
+        }
+
+        return self::$hasClientUuidColumn;
+    }
+
     public function index(Request $request)
     {
         $validated = $request->validate([
             'date'     => ['nullable', 'date'],
+            'all'      => ['nullable', 'boolean'],
+            'order'    => ['nullable', 'string', Rule::in(['asc', 'desc'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'page'     => ['nullable', 'integer', 'min:1'],
         ]);
 
+        $fetchAllHistory = $request->boolean('all');
         $date = $validated['date'] ?? now()->toDateString();
+
+        $columns = [
+            'id', 'user_id', 'makanan_id', 'nama_makanan',
+            'weight', 'kcal', 'protein', 'carbs', 'fat',
+            'category', 'created_at', 'updated_at',
+        ];
+        if ($this->supportsClientUuid()) {
+            $columns[] = 'client_uuid';
+        }
 
         $query = FoodLog::query()
             ->where('user_id', Auth::id())
-            ->whereDate('created_at', $date)
-            ->select([
-                'id', 'user_id', 'makanan_id', 'nama_makanan',
-                'weight', 'kcal', 'protein', 'carbs', 'fat',
-                'category', 'created_at',
-            ]);
+            ->select($columns);
+
+        if (!$fetchAllHistory) {
+            $query->whereDate('created_at', $date);
+        }
 
         $perPage = $validated['per_page'] ?? 30;
+        $order = $validated['order'] ?? ($fetchAllHistory ? 'asc' : 'desc');
+
+        if ($order === 'asc') {
+            $query->orderBy('id');
+        } else {
+            $query->orderByDesc('created_at');
+        }
+
         $logs = $query
-            ->orderByDesc('created_at')
             ->paginate($perPage)
             ->appends($request->query());
 
-        $summary = FoodLog::where('user_id', Auth::id())
-            ->whereDate('created_at', $date)
-            ->selectRaw('
-                COALESCE(SUM(kcal), 0)    as total_kcal,
-                COALESCE(SUM(protein), 0) as total_protein,
-                COALESCE(SUM(carbs), 0)   as total_carbs,
-                COALESCE(SUM(fat), 0)     as total_fat
-            ')
-            ->first();
+        $summary = null;
+        if (!$fetchAllHistory) {
+            $summary = FoodLog::where('user_id', Auth::id())
+                ->whereDate('created_at', $date)
+                ->selectRaw('
+                    COALESCE(SUM(kcal), 0)    as total_kcal,
+                    COALESCE(SUM(protein), 0) as total_protein,
+                    COALESCE(SUM(carbs), 0)   as total_carbs,
+                    COALESCE(SUM(fat), 0)     as total_fat
+                ')
+                ->first();
+        }
 
         return response()->json([
             'success' => true,
-            'date'    => $date,
+            'date'    => $fetchAllHistory ? null : $date,
             'data'    => $logs->items(),
             'summary' => $summary,
             'meta'    => [
@@ -79,7 +116,7 @@ class FoodLogController extends Controller
                 COALESCE(SUM(protein), 0) as total_protein,
                 COALESCE(SUM(carbs), 0)   as total_carbs,
                 COALESCE(SUM(fat), 0)     as total_fat,
-                COUNT(*)                   as total_entries
+                COUNT(*)                  as total_entries
             ')
             ->groupBy(DB::raw('DATE(created_at)'))
             ->orderBy('date')
@@ -93,19 +130,11 @@ class FoodLogController extends Controller
         ]);
     }
 
-    /**
-     * Store a newly created logged food.
-     */
     public function store(Request $request)
     {
-        // Batas min/max di sini sengaja disamakan dengan clamp yang dipakai
-        // GeminiController (MAX_WEIGHT_G / MAX_KCAL / MAX_MACRO_G), supaya
-        // entri manual dari endpoint ini (bukan lewat chatbot) tidak bisa
-        // berisi nilai negatif atau ekstrem yang merusak agregasi
-        // SUM(kcal)/SUM(protein) dsb di index()/summary(). Sebelumnya
-        // endpoint ini TIDAK punya min:0 sama sekali (beda dengan update()),
-        // jadi weight/kcal negatif bisa lolos.
         $validated = $request->validate([
+            'client_uuid'  => 'nullable|string|max:64',
+            'logged_at'    => 'nullable|date',
             'nama_makanan' => 'required|string|max:190',
             'weight'       => 'required|numeric|min:0|max:3000',
             'kcal'         => 'required|numeric|min:0|max:3000',
@@ -116,8 +145,28 @@ class FoodLogController extends Controller
             'category'     => 'nullable|string|max:100',
         ]);
 
+        $userId = Auth::id();
+        $clientUuid = !empty($validated['client_uuid']) ? trim($validated['client_uuid']) : null;
+        $hasUuid = $this->supportsClientUuid();
+
+        if ($hasUuid && $clientUuid !== null) {
+            $existing = FoodLog::where('user_id', $userId)
+                ->where('client_uuid', $clientUuid)
+                ->first();
+            if ($existing) {
+                return response()->json([
+                    'success'      => true,
+                    'deduplicated' => true,
+                    'data'         => $existing,
+                ], 200);
+            }
+        }
+
         $log = new FoodLog();
-        $log->user_id      = Auth::id();
+        $log->user_id = $userId;
+        if ($hasUuid && $clientUuid !== null) {
+            $log->client_uuid = $clientUuid;
+        }
         $log->makanan_id   = $validated['makanan_id'] ?? null;
         $log->nama_makanan = trim($validated['nama_makanan']);
         $log->weight       = $validated['weight'];
@@ -126,17 +175,37 @@ class FoodLogController extends Controller
         $log->carbs        = $validated['carbs'];
         $log->fat          = $validated['fat'];
         $log->category     = $validated['category'] ?? '';
-        $log->save();
+
+        if (!empty($validated['logged_at'])) {
+            $parsedDate = Carbon::parse($validated['logged_at']);
+            $log->created_at = $parsedDate;
+            $log->updated_at = $parsedDate;
+        }
+
+        try {
+            $log->save();
+        } catch (UniqueConstraintViolationException) {
+            if ($hasUuid && $clientUuid !== null) {
+                $existing = FoodLog::where('user_id', $userId)
+                    ->where('client_uuid', $clientUuid)
+                    ->first();
+                if ($existing) {
+                    return response()->json([
+                        'success'      => true,
+                        'deduplicated' => true,
+                        'data'         => $existing,
+                    ], 200);
+                }
+            }
+            throw new \RuntimeException('Gagal menyimpan catatan makanan.');
+        }
 
         return response()->json([
             'success' => true,
-            'data'    => $log
+            'data'    => $log,
         ], 201);
     }
 
-    /**
-     * Update the specified logged food.
-     */
     public function update(Request $request, $id)
     {
         $log = FoodLog::where('id', $id)
@@ -146,13 +215,10 @@ class FoodLogController extends Controller
         if (!$log) {
             return response()->json([
                 'success' => false,
-                'message' => 'Food log not found or access denied.'
+                'message' => 'Food log not found or access denied.',
             ], 404);
         }
 
-        // Tambahkan batas atas (max) di sini juga, konsisten dengan store() —
-        // sebelumnya update() sudah punya min:0 tapi tidak ada batas atas,
-        // jadi nilai ekstrem (mis. kcal 999999999) masih bisa lolos lewat PUT.
         $validated = $request->validate([
             'nama_makanan' => 'sometimes|required|string|max:190',
             'weight'       => 'sometimes|required|numeric|min:0|max:3000',
@@ -175,13 +241,10 @@ class FoodLogController extends Controller
 
         return response()->json([
             'success' => true,
-            'data'    => $log
+            'data'    => $log,
         ]);
     }
 
-    /**
-     * Remove the specified logged food.
-     */
     public function destroy($id)
     {
         $log = FoodLog::where('id', $id)
@@ -191,7 +254,7 @@ class FoodLogController extends Controller
         if (!$log) {
             return response()->json([
                 'success' => false,
-                'message' => 'Food log not found or access denied.'
+                'message' => 'Food log not found or access denied.',
             ], 404);
         }
 
@@ -199,7 +262,7 @@ class FoodLogController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Food log deleted successfully.'
+            'message' => 'Food log deleted successfully.',
         ]);
     }
 }

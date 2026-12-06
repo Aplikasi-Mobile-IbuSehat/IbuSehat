@@ -3,60 +3,125 @@
 namespace App\Http\Controllers;
 
 use App\Models\WaterIntake;
-use Illuminate\Http\Request;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class WaterIntakeController extends Controller
 {
     private const GOAL_ML = 2000;
 
-    private function todayTotal(): int
+    private static ?bool $hasClientUuidColumn = null;
+    private static ?bool $hasAdjustmentsTable = null;
+
+    private function supportsClientUuid(): bool
     {
-        return WaterIntake::where('user_id', Auth::id())
-            ->forDate(now()->toDateString())
-            ->sum('amount_ml');
+        if (self::$hasClientUuidColumn === null) {
+            try {
+                self::$hasClientUuidColumn = Schema::hasColumn('water_intakes', 'client_uuid');
+            } catch (\Throwable) {
+                self::$hasClientUuidColumn = false;
+            }
+        }
+
+        return self::$hasClientUuidColumn;
     }
 
-    private function makeResponse(int $total): JsonResponse
+    private function supportsAdjustmentsTable(): bool
     {
-        return response()->json([
-            'success'      => true,
-            'water_intake' => (int) $total,
-            'goal_intake'  => self::GOAL_ML,
-            'total_ml'     => (int) $total,
-        ]);
+        if (self::$hasAdjustmentsTable === null) {
+            try {
+                self::$hasAdjustmentsTable = Schema::hasTable('water_intake_adjustments');
+            } catch (\Throwable) {
+                self::$hasAdjustmentsTable = false;
+            }
+        }
+
+        return self::$hasAdjustmentsTable;
     }
 
-    /**
-     * GET /api/user/water-intake?date=YYYY-MM-DD
-     */
-    public function index(Request $request): JsonResponse
+    private function totalForDate(int $userId, string $date): int
     {
-        $date = $request->input('date', now()->toDateString());
-
-        $total = (int) WaterIntake::where('user_id', Auth::id())
+        return (int) WaterIntake::where('user_id', $userId)
             ->forDate($date)
             ->sum('amount_ml');
+    }
 
-        return response()->json([
+    private function makeResponse(int $total, ?string $date = null, ?WaterIntake $log = null, bool $deduplicated = false): JsonResponse
+    {
+        $payload = [
             'success'      => true,
-            'date'         => $date,
+            'date'         => $date ?? now()->toDateString(),
             'water_intake' => $total,
             'goal_intake'  => self::GOAL_ML,
             'total_ml'     => $total,
+        ];
+
+        if ($log !== null) {
+            $payload['data'] = $log;
+        }
+        if ($deduplicated) {
+            $payload['deduplicated'] = true;
+        }
+
+        return response()->json($payload);
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $date = $request->input('date', now()->toDateString());
+        $total = $this->totalForDate((int) Auth::id(), $date);
+
+        return $this->makeResponse($total, $date);
+    }
+
+    public function history(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'order'    => ['nullable', 'string', Rule::in(['asc', 'desc'])],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'page'     => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $columns = ['id', 'user_id', 'amount_ml', 'date', 'created_at', 'updated_at'];
+        if ($this->supportsClientUuid()) {
+            $columns[] = 'client_uuid';
+        }
+
+        $perPage = $validated['per_page'] ?? 100;
+        $order = $validated['order'] ?? 'asc';
+
+        $query = WaterIntake::where('user_id', Auth::id())->select($columns);
+        if ($order === 'asc') {
+            $query->orderBy('id');
+        } else {
+            $query->orderByDesc('id');
+        }
+
+        $logs = $query->paginate($perPage)->appends($request->query());
+
+        return response()->json([
+            'success'     => true,
+            'goal_intake' => self::GOAL_ML,
+            'data'        => $logs->items(),
+            'meta'        => [
+                'current_page' => $logs->currentPage(),
+                'last_page'    => $logs->lastPage(),
+                'per_page'     => $logs->perPage(),
+                'total'        => $logs->total(),
+            ],
         ]);
     }
 
-    /**
-     * GET /api/user/water-intake/weekly
-     * Ringkasan mingguan — data tetap tersimpan, hanya ditampilkan per hari
-     */
     public function weekly(Request $request): JsonResponse
     {
         $endDate   = Carbon::today();
-        $startDate = Carbon::today()->subDays(6); // 7 hari terakhir
+        $startDate = Carbon::today()->subDays(6);
 
         $rows = WaterIntake::where('user_id', Auth::id())
             ->forWeek($startDate->toDateString(), $endDate->toDateString())
@@ -64,9 +129,8 @@ class WaterIntakeController extends Controller
             ->groupBy('date')
             ->orderBy('date')
             ->get()
-            ->keyBy(fn($r) => $r->date->toDateString());
+            ->keyBy(fn ($r) => $r->date->toDateString());
 
-        // Isi semua 7 hari, bahkan yang tidak ada datanya (0 ml)
         $days = [];
         for ($i = 6; $i >= 0; $i--) {
             $date        = Carbon::today()->subDays($i)->toDateString();
@@ -84,59 +148,121 @@ class WaterIntakeController extends Controller
         ]);
     }
 
-    /**
-     * POST /api/user/water-intake/add
-     */
     public function add(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'amount' => ['required', 'integer', 'min:1', 'max:5000'],
+            'amount'      => ['required', 'integer', 'min:1', 'max:5000'],
+            'date'        => ['nullable', 'date'],
+            'client_uuid' => ['nullable', 'string', 'max:64'],
         ]);
 
-        WaterIntake::create([
-            'user_id'   => Auth::id(),
-            'amount_ml' => $validated['amount'],
-            'date'      => now()->toDateString(),
-        ]);
+        $userId = (int) Auth::id();
+        $date = !empty($validated['date'])
+            ? Carbon::parse($validated['date'])->toDateString()
+            : now()->toDateString();
+        $clientUuid = !empty($validated['client_uuid']) ? trim($validated['client_uuid']) : null;
+        $hasUuid = $this->supportsClientUuid();
 
-        return $this->makeResponse($this->todayTotal());
-    }
-
-    /**
-     * POST /api/user/water-intake/reduce
-     */
-    public function reduce(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'amount' => ['required', 'integer', 'min:1', 'max:5000'],
-        ]);
-
-        $toReduce = $validated['amount'];
-
-        $logs = WaterIntake::where('user_id', Auth::id())
-            ->forDate(now()->toDateString())
-            ->orderByDesc('created_at')
-            ->get();
-
-        foreach ($logs as $log) {
-            if ($toReduce <= 0) break;
-
-            if ($log->amount_ml <= $toReduce) {
-                $toReduce -= $log->amount_ml;
-                $log->delete();
-            } else {
-                $log->amount_ml -= $toReduce;
-                $log->save();
-                $toReduce = 0;
+        if ($hasUuid && $clientUuid !== null) {
+            $existing = WaterIntake::where('user_id', $userId)
+                ->where('client_uuid', $clientUuid)
+                ->first();
+            if ($existing) {
+                return $this->makeResponse($this->totalForDate($userId, $date), $date, $existing, true);
             }
         }
 
-        return $this->makeResponse($this->todayTotal());
+        $attributes = [
+            'user_id'   => $userId,
+            'amount_ml' => $validated['amount'],
+            'date'      => $date,
+        ];
+        if ($hasUuid && $clientUuid !== null) {
+            $attributes['client_uuid'] = $clientUuid;
+        }
+
+        try {
+            $log = WaterIntake::create($attributes);
+        } catch (UniqueConstraintViolationException) {
+            if ($hasUuid && $clientUuid !== null) {
+                $existing = WaterIntake::where('user_id', $userId)
+                    ->where('client_uuid', $clientUuid)
+                    ->first();
+                if ($existing) {
+                    return $this->makeResponse($this->totalForDate($userId, $date), $date, $existing, true);
+                }
+            }
+            throw new \RuntimeException('Gagal menyimpan asupan air.');
+        }
+
+        return $this->makeResponse($this->totalForDate($userId, $date), $date, $log);
     }
 
-    /**
-     * DELETE /api/water-intake/{id}
-     */
+    public function reduce(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'amount'      => ['required', 'integer', 'min:1', 'max:5000'],
+            'date'        => ['nullable', 'date'],
+            'client_uuid' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $userId = (int) Auth::id();
+        $date = !empty($validated['date'])
+            ? Carbon::parse($validated['date'])->toDateString()
+            : now()->toDateString();
+        $clientUuid = !empty($validated['client_uuid']) ? trim($validated['client_uuid']) : null;
+        $hasAdjTable = $this->supportsAdjustmentsTable();
+
+        $deduplicated = false;
+
+        DB::transaction(function () use ($userId, $date, $validated, $clientUuid, $hasAdjTable, &$deduplicated) {
+            if ($hasAdjTable && $clientUuid !== null) {
+                $alreadyApplied = DB::table('water_intake_adjustments')
+                    ->where('user_id', $userId)
+                    ->where('client_uuid', $clientUuid)
+                    ->exists();
+                if ($alreadyApplied) {
+                    $deduplicated = true;
+                    return;
+                }
+
+                DB::table('water_intake_adjustments')->insert([
+                    'user_id'     => $userId,
+                    'client_uuid' => $clientUuid,
+                    'amount_ml'   => $validated['amount'],
+                    'date'        => $date,
+                    'created_at'  => now(),
+                    'updated_at'  => now(),
+                ]);
+            }
+
+            $toReduce = (int) $validated['amount'];
+
+            $logs = WaterIntake::where('user_id', $userId)
+                ->forDate($date)
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->get();
+
+            foreach ($logs as $log) {
+                if ($toReduce <= 0) {
+                    break;
+                }
+
+                if ($log->amount_ml <= $toReduce) {
+                    $toReduce -= $log->amount_ml;
+                    $log->delete();
+                } else {
+                    $log->amount_ml -= $toReduce;
+                    $log->save();
+                    $toReduce = 0;
+                }
+            }
+        });
+
+        return $this->makeResponse($this->totalForDate($userId, $date), $date, null, $deduplicated);
+    }
+
     public function destroy(int $id): JsonResponse
     {
         $log = WaterIntake::where('id', $id)

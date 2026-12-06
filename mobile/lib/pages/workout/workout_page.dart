@@ -53,7 +53,7 @@ class _WorkoutPageState extends State<WorkoutPage> {
             pinned: true,
             expandedHeight: 95.0,
             backgroundColor: _isScrolled
-                ? (isDark ? darkBackground : lightBackground)
+                ? AppPalette.pageTopColor(isDark)
                 : Colors.transparent,
             surfaceTintColor: Colors.transparent,
             elevation: _isScrolled ? 1 : 0,

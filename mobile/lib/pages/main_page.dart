@@ -11,6 +11,7 @@ import 'package:mobile/pages/workout/workout_page.dart';
 import 'package:mobile/widgets/app_navbar.dart';
 import 'package:mobile/pages/beranda/sleep_fab.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/services/sync_service.dart';
 import 'package:mobile/widgets/custom_toast.dart';
 
 class MainPage extends StatefulWidget {
@@ -34,7 +35,7 @@ class MainPage extends StatefulWidget {
   State<MainPage> createState() => _MainPageState();
 }
 
-class _MainPageState extends State<MainPage> {
+class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   late int _currentIndex;
   int _berandaRefreshToken = 0;
   final ScrollController _berandaScrollController = ScrollController();
@@ -44,8 +45,10 @@ class _MainPageState extends State<MainPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     AuthService.instance.syncUserFromApi();
+    SyncService.instance.onSessionStarted();
 
     _currentIndex = widget.initialIndex.clamp(0, 4);
 
@@ -54,7 +57,15 @@ class _MainPageState extends State<MainPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      SyncService.instance.syncAll(includeCatalog: true);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     CustomToast.toastNotifier.removeListener(_onToastChanged);
     _berandaScrollController.dispose();
     super.dispose();
@@ -103,6 +114,7 @@ class _MainPageState extends State<MainPage> {
             .copyWith(statusBarColor: Colors.transparent),
         child: Scaffold(
           extendBody: true,
+          resizeToAvoidBottomInset: false,
           body: IndexedStack(
             index: _currentIndex,
             children: [

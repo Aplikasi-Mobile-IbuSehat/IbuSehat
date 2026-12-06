@@ -5,54 +5,65 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\FirebaseAuthService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
-    private const GOOGLE_VALID_ISSUERS = [
-        'accounts.google.com',
-        'https://accounts.google.com',
-    ];
+    private static ?bool $hasFirebaseUidColumn = null;
 
     // -------------------------------------------------------------------------
     // Public endpoints
     // -------------------------------------------------------------------------
 
-    public function googleLogin(Request $request): JsonResponse
+    /**
+     * Endpoint utama autentikasi: menerima Firebase ID Token dari Flutter,
+     * memverifikasinya lewat FirebaseAuthService, mencari/membuat user MySQL,
+     * dan mengembalikan Laravel Sanctum API Token.
+     */
+    public function firebaseLogin(Request $request, FirebaseAuthService $firebaseAuth): JsonResponse
     {
         $request->validate([
             'id_token' => 'required|string',
         ]);
 
         try {
-            $googleUser = $this->verifyGoogleToken($request->id_token);
+            $firebaseUser = $firebaseAuth->verifyIdToken($request->string('id_token')->toString());
 
-            if (!$googleUser) {
+            if (!$firebaseUser) {
                 return response()->json(['message' => 'Token tidak valid'], 401);
             }
 
-            $user = $this->findOrCreateUser($googleUser);
+            $user = $this->findOrCreateUser($firebaseUser);
 
             $user->tokens()->delete();
 
-            $token = $user->createToken('google-auth')->plainTextToken;
+            $token = $user->createToken('firebase-auth')->plainTextToken;
 
             return response()->json([
                 'token' => $token,
                 'user'  => $this->formatUser($user),
             ]);
-        } catch (\Exception $e) {
-            Log::error('Google login failed', [
+        } catch (\Throwable $e) {
+            Log::error('Firebase login failed', [
                 'error' => $e->getMessage(),
                 'trace' => $e->getTraceAsString(),
             ]);
 
             return response()->json(['message' => 'Login gagal, coba lagi nanti'], 500);
         }
+    }
+
+    /**
+     * Alias kompatibilitas untuk route lama POST /api/auth/google.
+     */
+    public function googleLogin(Request $request, FirebaseAuthService $firebaseAuth): JsonResponse
+    {
+        return $this->firebaseLogin($request, $firebaseAuth);
     }
 
     public function logout(Request $request): JsonResponse
@@ -94,9 +105,12 @@ class AuthController extends Controller
     // Private helpers
     // -------------------------------------------------------------------------
 
-    private function findOrCreateUser(array $googleUser): User
+    private function findOrCreateUser(array $firebaseUser): User
     {
-        $email = $googleUser['email'];
+        $firebaseUid = $firebaseUser['uid'];
+        $email = $firebaseUser['email'];
+        $googleId = $firebaseUser['google_id'] ?? null;
+        $hasFirebaseCol = $this->supportsFirebaseUidColumn();
 
         $fallbackName = Str::of($email)
             ->before('@')
@@ -104,110 +118,89 @@ class AuthController extends Controller
             ->title()
             ->toString();
 
-        $name = !empty($googleUser['name']) ? $googleUser['name'] : ($fallbackName ?: 'User');
+        $name = !empty($firebaseUser['name'])
+            ? $firebaseUser['name']
+            : ($fallbackName ?: 'User');
 
-        $user = User::firstOrCreate(
-            ['email' => $email],
-            [
-                'name'              => $name,
-                'password'          => Str::random(32),
-                'avatar'            => $googleUser['picture'] ?? null,
-                'google_id'         => $googleUser['sub'],
-                'email_verified_at' => now(),
-            ]
-        );
-
-        // Sync data terbaru jika user sudah pernah terdaftar sebelumnya
-        if (!$user->wasRecentlyCreated) {
-            $user->name              = $name;
-            $user->avatar            = $googleUser['picture'] ?? null;
-            $user->google_id         = $googleUser['sub'];
-            $user->email_verified_at = now();
+        // 1. Cari berdasarkan firebase_uid terlebih dahulu
+        $user = null;
+        if ($hasFirebaseCol) {
+            $user = User::where('firebase_uid', $firebaseUid)->first();
         }
 
-        $user->save();
+        // 2. Fallback: cari berdasarkan google_id lama agar akun tidak duplikat
+        if (!$user && !empty($googleId)) {
+            $user = User::where('google_id', $googleId)->first();
+        }
 
-        return $user;
+        // 3. Fallback: cari berdasarkan email akun lama
+        if (!$user) {
+            $user = User::where('email', $email)->first();
+        }
+
+        if ($user) {
+            $user->name = $name;
+            if (!empty($firebaseUser['picture'])) {
+                $user->avatar = $firebaseUser['picture'];
+            }
+            if ($hasFirebaseCol) {
+                $user->firebase_uid = $firebaseUid;
+            }
+            if (!empty($googleId)) {
+                $user->google_id = $googleId;
+            } elseif (empty($user->google_id)) {
+                $user->google_id = $firebaseUid;
+            }
+            if ($user->email_verified_at === null) {
+                $user->email_verified_at = now();
+            }
+            $user->save();
+
+            return $user;
+        }
+
+        $attributes = [
+            'name'              => $name,
+            'email'             => $email,
+            'password'          => Str::random(32),
+            'avatar'            => $firebaseUser['picture'] ?? null,
+            'google_id'         => $googleId ?? $firebaseUid,
+            'email_verified_at' => now(),
+        ];
+
+        if ($hasFirebaseCol) {
+            $attributes['firebase_uid'] = $firebaseUid;
+        }
+
+        return User::create($attributes);
     }
 
-    private function verifyGoogleToken(string $idToken): ?array
+    private function supportsFirebaseUidColumn(): bool
     {
-        $response = Http::timeout(10)->get('https://oauth2.googleapis.com/tokeninfo', [
-            'id_token' => $idToken,
-        ]);
-
-        if (!$response->successful()) {
-            Log::warning('Google tokeninfo request failed', [
-                'status' => $response->status(),
-                'body'   => $response->body(),
-            ]);
-
-            return null;
+        if (self::$hasFirebaseUidColumn === null) {
+            try {
+                self::$hasFirebaseUidColumn = Schema::hasColumn('users', 'firebase_uid');
+            } catch (\Throwable) {
+                self::$hasFirebaseUidColumn = false;
+            }
         }
 
-        $data = $response->json();
-
-        if (empty($data['email']) || empty($data['sub']) || empty($data['aud'])) {
-            Log::warning('Google token missing required fields', ['data' => $data]);
-
-            return null;
-        }
-
-        if (isset($data['email_verified']) && $data['email_verified'] !== 'true') {
-            Log::warning('Google token email not verified', ['email' => $data['email']]);
-
-            return null;
-        }
-
-        if (!isset($data['iss']) || !in_array($data['iss'], self::GOOGLE_VALID_ISSUERS, true)) {
-            Log::warning('Google token invalid issuer', ['iss' => $data['iss'] ?? null]);
-
-            return null;
-        }
-
-        if (!empty($data['exp']) && (int) $data['exp'] < time()) {
-            Log::warning('Google token expired', ['exp' => $data['exp']]);
-
-            return null;
-        }
-
-        $tokenAudiences = is_array($data['aud']) ? $data['aud'] : [$data['aud']];
-
-        $validClientIds = array_values(array_unique(array_filter([
-            config('services.google.client_id'),
-            config('services.google.client_id_web'),
-            config('services.google.client_id_android'),
-            config('services.google.client_id_ios'),
-        ])));
-
-        if (empty($validClientIds)) {
-            Log::error('Google OAuth: tidak ada client ID yang dikonfigurasi');
-
-            return null;
-        }
-
-        $hasValidAudience = !empty(array_intersect($tokenAudiences, $validClientIds));
-
-        if (!$hasValidAudience) {
-            Log::warning('Google token audience mismatch', [
-                'token_aud'        => $tokenAudiences,
-                'valid_client_ids' => $validClientIds,
-            ]);
-
-            return null;
-        }
-
-        return $data;
+        return self::$hasFirebaseUidColumn;
     }
 
     private function formatUser(User $user): array
     {
         return [
-            'id'                 => $user->id,
-            'name'               => $user->name,
-            'email'              => $user->email,
-            'avatar'             => $user->avatar,
-            'is_onboarding_done' => (bool) $user->is_onboarding_done,
+            'id'                   => $user->id,
+            'name'                 => $user->name,
+            'email'                => $user->email,
+            'avatar'               => $user->avatar,
+            'height'               => $user->height,
+            'weight'               => $user->weight,
+            'target_weight'        => $user->target_weight,
+            'age'                  => $user->age,
+            'delivery_date'        => $user->delivery_date?->toDateString(),
+            'is_onboarding_done'   => (bool) $user->is_onboarding_done,
             'health_data_complete' => $user->hasCompleteHealthData(),
         ];
     }

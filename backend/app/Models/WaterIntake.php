@@ -9,6 +9,7 @@ class WaterIntake extends Model
 {
     protected $fillable = [
         'user_id',
+        'client_uuid',
         'amount_ml',
         'date',
     ];

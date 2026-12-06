@@ -1,8 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:mobile/theme/app_colors.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:mobile/models/sync_status.dart';
+import 'package:mobile/repositories/health_profile_repository.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/services/sync_service.dart';
+import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/widgets/custom_toast.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 /// Halaman "Data Kesehatan". Dibuka dari Profil maupun dari popup HealthGate;
 /// di-pop dengan `true` setelah data berhasil disimpan.
@@ -14,30 +22,64 @@ class EditHealthDataPage extends StatefulWidget {
 }
 
 class _EditHealthDataPageState extends State<EditHealthDataPage> {
+  static const String _profileCacheKey = 'user_health_profile';
   final _formKey = GlobalKey<FormState>();
 
   final _targetWeightController = TextEditingController();
   final _currentWeightController = TextEditingController();
   final _ageController = TextEditingController();
   final _heightController = TextEditingController();
+
+  final _targetWeightFocus = FocusNode();
+  final _currentWeightFocus = FocusNode();
+  final _ageFocus = FocusNode();
+  final _heightFocus = FocusNode();
+
   DateTime _deliveryDate = DateTime.now();
 
   bool _isLoading = true;
   bool _isSaving = false;
-  String? _loadError;
+  bool _hasLoadedData = false;
+  bool _userEdited = false;
 
   @override
   void initState() {
     super.initState();
+    for (final ctrl in [
+      _targetWeightController,
+      _currentWeightController,
+      _ageController,
+      _heightController,
+    ]) {
+      ctrl.addListener(_markEdited);
+    }
     _loadProfile();
+  }
+
+  void _markEdited() {
+    if (!_isLoading) {
+      _userEdited = true;
+    }
   }
 
   @override
   void dispose() {
+    for (final ctrl in [
+      _targetWeightController,
+      _currentWeightController,
+      _ageController,
+      _heightController,
+    ]) {
+      ctrl.removeListener(_markEdited);
+    }
     _targetWeightController.dispose();
     _currentWeightController.dispose();
     _ageController.dispose();
     _heightController.dispose();
+    _targetWeightFocus.dispose();
+    _currentWeightFocus.dispose();
+    _ageFocus.dispose();
+    _heightFocus.dispose();
     super.dispose();
   }
 
@@ -68,44 +110,106 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
   }
 
   Future<void> _loadProfile() async {
-    setState(() {
-      _isLoading = true;
-      _loadError = null;
-    });
+    final user = await AuthService.instance.currentUser;
+    final userId = user?.effectiveId;
+
+    HealthProfileLocal? localProfile;
+    if (userId != null) {
+      localProfile = await HealthProfileRepository.instance.getProfile(userId);
+    }
+
+    if (!mounted) return;
+
+    if (localProfile != null && localProfile.hasAnyHealthField) {
+      _fillForm(localProfile.toMap());
+      _userEdited = false;
+      setState(() {
+        _hasLoadedData = true;
+        _isLoading = false;
+      });
+    } else {
+      final cached = await ApiCacheManager.instance.getCached(_profileCacheKey);
+      if (!mounted) return;
+      if (cached is Map<String, dynamic>) {
+        _fillForm(cached);
+        _userEdited = false;
+        setState(() {
+          _hasLoadedData = true;
+          _isLoading = false;
+        });
+      } else {
+        // Tampilkan form kosong langsung agar pengguna tetap bisa mengisi saat offline.
+        setState(() {
+          _hasLoadedData = true;
+          _isLoading = false;
+        });
+      }
+    }
+
+    if (userId == null) return;
+    if (localProfile != null && localProfile.syncStatus != SyncStatus.synced) {
+      return;
+    }
 
     try {
-      final data = await AuthService.instance.fetchProfile();
-      if (!mounted) return;
+      final remote = await AuthService.instance.fetchProfile();
+      final saved = await HealthProfileRepository.instance
+          .upsertFromServer(userId, remote);
+      if (saved != null && saved.isComplete) {
+        await AuthService.instance.setHealthDataComplete(true);
+      }
+      if (!mounted || _userEdited) return;
       setState(() {
-        _fillForm(data);
+        _fillForm(remote);
+        _userEdited = false;
+        _hasLoadedData = true;
         _isLoading = false;
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _loadError = e.toString().replaceFirst('Exception: ', '');
-      });
+    } catch (_) {
+      // Tetap gunakan data SQLite lokal saat offline atau server tidak merespons.
     }
   }
 
   Future<void> _saveProfile() async {
     if (_isSaving) return;
+    FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) {
       CustomToast.show(context, 'Isi data kesehatan dengan benar', isError: true);
+      return;
+    }
+
+    final user = await AuthService.instance.currentUser;
+    if (user == null) {
+      if (mounted) {
+        CustomToast.show(
+          context,
+          'Anda belum login. Silakan masuk kembali.',
+          isError: true,
+        );
+      }
       return;
     }
 
     setState(() => _isSaving = true);
 
     try {
-      await AuthService.instance.updateHealthProfile(
-        height: double.parse(_heightController.text.trim()),
-        weight: double.parse(_currentWeightController.text.trim()),
-        targetWeight: double.parse(_targetWeightController.text.trim()),
-        age: int.parse(_ageController.text.trim()),
-        deliveryDate: _formatDate(_deliveryDate),
+      final height = double.parse(_heightController.text.trim());
+      final weight = double.parse(_currentWeightController.text.trim());
+      final targetWeight = double.parse(_targetWeightController.text.trim());
+      final age = int.parse(_ageController.text.trim());
+      final deliveryDateStr = _formatDate(_deliveryDate);
+
+      final saved = await HealthProfileRepository.instance.saveLocalProfile(
+        userId: user.effectiveId,
+        height: height,
+        weight: weight,
+        targetWeight: targetWeight,
+        age: age,
+        deliveryDate: deliveryDateStr,
       );
+      await AuthService.instance.setHealthDataComplete(saved.isComplete);
+      unawaited(SyncService.instance.triggerSync());
+
       if (!mounted) return;
       CustomToast.show(context, 'Data kesehatan berhasil diperbarui');
       Navigator.pop(context, true);
@@ -113,7 +217,7 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
       if (!mounted) return;
       CustomToast.show(
         context,
-        e.toString().replaceFirst('Exception: ', ''),
+        'Gagal menyimpan data kesehatan',
         isError: true,
       );
     } finally {
@@ -122,6 +226,7 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
+    FocusScope.of(context).unfocus();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -133,15 +238,15 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
           data: Theme.of(context).copyWith(
             colorScheme: isDark
                 ? const ColorScheme.dark(
-                    primary: Color(0xFF8B5CF6),
+                    primary: AppPalette.rose,
                     onPrimary: Colors.white,
                     surface: darkSurface,
                     onSurface: darkTextPrimary,
                   )
                 : const ColorScheme.light(
-                    primary: Color(0xFF8B5CF6),
+                    primary: AppPalette.rose,
                     onPrimary: Colors.white,
-                    onSurface: Color(0xFF1F1235),
+                    onSurface: lightTextPrimary,
                   ),
           ),
           child: child!,
@@ -149,13 +254,19 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
       },
     );
     if (picked != null && picked != _deliveryDate) {
+      _userEdited = true;
       setState(() {
         _deliveryDate = picked;
       });
     }
   }
 
-  String? _requiredNumber(String? value, {required double min, required double max, required String label}) {
+  static String? _requiredNumber(
+    String? value, {
+    required double min,
+    required double max,
+    required String label,
+  }) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return '$label wajib diisi';
     final number = double.tryParse(text);
@@ -166,7 +277,7 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     return null;
   }
 
-  String? _requiredAge(String? value) {
+  static String? _requiredAge(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'Umur wajib diisi';
     final number = int.tryParse(text);
@@ -180,16 +291,22 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+    final surface = isDark ? darkSurface : lightSurface;
+    final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
+      backgroundColor: Colors.transparent,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
+        centerTitle: true,
         title: Text(
           'Data Kesehatan',
           style: TextStyle(
-            fontWeight: FontWeight.w800,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
             color: textPrimary,
-            letterSpacing: -0.5,
+            letterSpacing: -0.3,
           ),
         ),
         backgroundColor: Colors.transparent,
@@ -197,265 +314,759 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
         scrolledUnderElevation: 0,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, color: textPrimary, size: 20),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: textPrimary,
+            size: 19,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: SafeArea(
-        child: _isLoading
-            ? const Center(child: CircularProgressIndicator(color: Color(0xFF8B5CF6)))
-            : _loadError != null
-                ? _buildErrorState(textPrimary, textSecondary)
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Data ini digunakan untuk menyesuaikan rekomendasi nutrisi, olahraga, dan perawatan kulit Anda.',
-                            style: TextStyle(
-                              color: textSecondary,
-                              fontSize: 14,
-                              height: 1.5,
+      body: _isLoading && !_hasLoadedData
+          ? _buildSkeleton(isDark)
+          : Stack(
+              children: [
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () => FocusScope.of(context).unfocus(),
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        12,
+                        20,
+                        bottomSafe + 96,
+                      ),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _buildHealthSummaryHero(),
+                            const SizedBox(height: 24),
+                            _buildSectionTitle(
+                              'Target & Berat Badan',
+                              textPrimary,
                             ),
-                          ),
-                          const SizedBox(height: 32),
-                          _buildInputField(
-                            label: 'Target Berat Badan',
-                            controller: _targetWeightController,
-                            unit: 'Kg',
-                            isDark: isDark,
-                            keyboardType: TextInputType.number,
-                            validator: (v) => _requiredNumber(v, min: 30, max: 200, label: 'Target berat badan'),
-                          ),
-                          const SizedBox(height: 20),
-                          _buildInputField(
-                            label: 'Berat Badan Saat Ini',
-                            controller: _currentWeightController,
-                            unit: 'Kg',
-                            isDark: isDark,
-                            keyboardType: TextInputType.number,
-                            validator: (v) => _requiredNumber(v, min: 30, max: 200, label: 'Berat badan'),
-                          ),
-                          const SizedBox(height: 20),
-                          _buildInputField(
-                            label: 'Umur',
-                            controller: _ageController,
-                            unit: 'Tahun',
-                            isDark: isDark,
-                            keyboardType: TextInputType.number,
-                            validator: _requiredAge,
-                          ),
-                          const SizedBox(height: 20),
-                          _buildInputField(
-                            label: 'Tinggi Badan',
-                            controller: _heightController,
-                            unit: 'Cm',
-                            isDark: isDark,
-                            keyboardType: TextInputType.number,
-                            validator: (v) => _requiredNumber(v, min: 100, max: 220, label: 'Tinggi badan'),
-                          ),
-                          const SizedBox(height: 20),
-                          _buildDateField(isDark),
-                          const SizedBox(height: 60),
-                          _buildSaveButton(),
-                          const SizedBox(height: 20),
-                        ],
+                            const SizedBox(height: 10),
+                            Container(
+                              decoration: BoxDecoration(
+                                color: surface,
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(color: cardBorder),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  RepaintBoundary(
+                                    child: _HealthMetricRow(
+                                      label: 'Berat Badan Saat Ini',
+                                      controller: _currentWeightController,
+                                      focusNode: _currentWeightFocus,
+                                      nextFocusNode: _targetWeightFocus,
+                                      unit: 'Kg',
+                                      isDark: isDark,
+                                      allowDecimal: true,
+                                      validator: (v) => _requiredNumber(
+                                        v,
+                                        min: 30,
+                                        max: 200,
+                                        label: 'Berat badan',
+                                      ),
+                                    ),
+                                  ),
+                                  Divider(
+                                    height: 1,
+                                    thickness: 1,
+                                    indent: 18,
+                                    endIndent: 18,
+                                    color: cardBorder,
+                                  ),
+                                  RepaintBoundary(
+                                    child: _HealthMetricRow(
+                                      label: 'Target Berat Badan',
+                                      controller: _targetWeightController,
+                                      focusNode: _targetWeightFocus,
+                                      nextFocusNode: _heightFocus,
+                                      unit: 'Kg',
+                                      isDark: isDark,
+                                      allowDecimal: true,
+                                      validator: (v) => _requiredNumber(
+                                        v,
+                                        min: 30,
+                                        max: 200,
+                                        label: 'Target berat badan',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            _buildSectionTitle('Informasi Tubuh', textPrimary),
+                            const SizedBox(height: 10),
+                            Container(
+                              decoration: BoxDecoration(
+                                color: surface,
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(color: cardBorder),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  RepaintBoundary(
+                                    child: _HealthMetricRow(
+                                      label: 'Tinggi Badan',
+                                      controller: _heightController,
+                                      focusNode: _heightFocus,
+                                      nextFocusNode: _ageFocus,
+                                      unit: 'Cm',
+                                      isDark: isDark,
+                                      allowDecimal: true,
+                                      validator: (v) => _requiredNumber(
+                                        v,
+                                        min: 100,
+                                        max: 220,
+                                        label: 'Tinggi badan',
+                                      ),
+                                    ),
+                                  ),
+                                  Divider(
+                                    height: 1,
+                                    thickness: 1,
+                                    indent: 18,
+                                    endIndent: 18,
+                                    color: cardBorder,
+                                  ),
+                                  RepaintBoundary(
+                                    child: _HealthMetricRow(
+                                      label: 'Umur',
+                                      controller: _ageController,
+                                      focusNode: _ageFocus,
+                                      nextFocusNode: null,
+                                      unit: 'Tahun',
+                                      isDark: isDark,
+                                      allowDecimal: false,
+                                      validator: _requiredAge,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            _buildSectionTitle(
+                              'Riwayat Persalinan',
+                              textPrimary,
+                            ),
+                            const SizedBox(height: 10),
+                            RepaintBoundary(
+                              child: _buildDateCard(
+                                surface: surface,
+                                cardBorder: cardBorder,
+                                textPrimary: textPrimary,
+                                textSecondary: textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-      ),
-    );
-  }
-
-  Widget _buildErrorState(Color textPrimary, Color textSecondary) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              _loadError ?? 'Gagal memuat data kesehatan',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: textSecondary, fontSize: 15),
-            ),
-            const SizedBox(height: 16),
-            TextButton(
-              onPressed: _loadProfile,
-              child: const Text(
-                'Coba lagi',
-                style: TextStyle(
-                  color: Color(0xFF8B5CF6),
-                  fontWeight: FontWeight.w700,
                 ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInputField({
-    required String label,
-    required TextEditingController controller,
-    required String unit,
-    required bool isDark,
-    required TextInputType keyboardType,
-    String? Function(String?)? validator,
-  }) {
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final surface = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : const Color(0x0D000000);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: border),
-            boxShadow: isDark
-                ? null
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-          ),
-          child: TextFormField(
-            controller: controller,
-            keyboardType: keyboardType,
-            validator: validator,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: textPrimary,
-            ),
-            decoration: InputDecoration(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              disabledBorder: InputBorder.none,
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-              filled: false,
-              suffixText: unit,
-              suffixStyle: TextStyle(
-                color: textSecondary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDateField(bool isDark) {
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final surface = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : const Color(0x0D000000);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Tanggal Terakhir Melahirkan',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-          ),
-        ),
-        const SizedBox(height: 8),
-        InkWell(
-          onTap: () => _selectDate(context),
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: border),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.calendar_today_rounded, size: 20, color: Color(0xFF8B5CF6)),
-                const SizedBox(width: 12),
-                Text(
-                  DateFormat('dd MMMM yyyy', 'id').format(_deliveryDate),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: textPrimary,
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: bottomSafe + 16,
+                  child: RepaintBoundary(
+                    child: _buildStickyPillButton(),
                   ),
                 ),
-                const Spacer(),
-                Icon(Icons.edit_calendar_rounded, size: 20, color: textSecondary),
               ],
             ),
-          ),
-        ),
-      ],
     );
   }
 
-  Widget _buildSaveButton() {
-    return InkWell(
-      onTap: _isSaving ? null : _saveProfile,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+  Widget _buildSectionTitle(String title, Color textPrimary) {
+    return Text(
+      title,
+      style: TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: textPrimary,
+        letterSpacing: -0.2,
+      ),
+    );
+  }
+
+  Widget _buildHealthSummaryHero() {
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        _currentWeightController,
+        _targetWeightController,
+        _heightController,
+      ]),
+      builder: (context, _) {
+        final weight = double.tryParse(_currentWeightController.text.trim());
+        final target = double.tryParse(_targetWeightController.text.trim());
+        final height = double.tryParse(_heightController.text.trim());
+
+        final hasBmiData = weight != null &&
+            weight >= 20 &&
+            weight <= 300 &&
+            height != null &&
+            height >= 100 &&
+            height <= 250;
+        final bmi = hasBmiData
+            ? ((weight / ((height / 100) * (height / 100))) * 10)
+                    .roundToDouble() /
+                10
+            : null;
+
+        final String bmiCategory;
+        if (bmi == null) {
+          bmiCategory = '';
+        } else if (bmi < 18.5) {
+          bmiCategory = 'Kurus';
+        } else if (bmi >= 18.5 && bmi < 25.0) {
+          bmiCategory = 'Ideal';
+        } else if (bmi >= 25.0 && bmi < 30.0) {
+          bmiCategory = 'Berlebih';
+        } else {
+          bmiCategory = 'Obesitas';
+        }
+
+        String? targetDeltaText;
+        if (hasBmiData && target != null && target > 0) {
+          final diff = weight - target;
+          if (diff.abs() < 0.05) {
+            targetDeltaText = 'Target tercapai';
+          } else if (diff > 0) {
+            targetDeltaText = 'Turun ${diff.toStringAsFixed(1)} kg';
+          } else {
+            targetDeltaText = 'Naik ${diff.abs().toStringAsFixed(1)} kg';
+          }
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          decoration: BoxDecoration(
+            gradient: AppPalette.buttonGradient,
+            borderRadius: BorderRadius.circular(22),
           ),
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-              blurRadius: 15,
-              offset: const Offset(0, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'RINGKASAN KESEHATAN',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.80),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (bmi != null)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Text(
+                              bmi.toStringAsFixed(1),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -1.0,
+                                height: 1.0,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                bmiCategory,
+                                style: const TextStyle(
+                                  color: AppPalette.maroon,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'IMT Saat Ini',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.84),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (target != null && target > 0)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'Target ${_formatCompactNumber(target)} kg',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          if (targetDeltaText != null) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              targetDeltaText,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.84),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                  ],
+                )
+              else ...[
+                const Text(
+                  'Lengkapi profil tubuhmu',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Digunakan untuk menyesuaikan target kalori, latihan, dan asisten AI.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.86),
+                    fontSize: 13,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _formatCompactNumber(double value) {
+    return value == value.roundToDouble()
+        ? value.round().toString()
+        : value.toStringAsFixed(1);
+  }
+
+  Widget _buildSkeleton(bool isDark) {
+    final shimmerBase =
+        isDark ? const Color(0xFF2A2A2A) : const Color(0xFFEEEEEE);
+    final shimmerHighlight =
+        isDark ? const Color(0xFF3A3A3A) : const Color(0xFFFFFFFF);
+    final blockColor =
+        isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE5E5EA);
+    final surface = isDark ? darkSurface : lightSurface;
+    final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
+
+    return Skeletonizer(
+      enabled: true,
+      effect: ShimmerEffect(
+        baseColor: shimmerBase,
+        highlightColor: shimmerHighlight,
+        duration: const Duration(milliseconds: 1200),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: 108,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: blockColor,
+                borderRadius: BorderRadius.circular(22),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              height: 16,
+              width: 150,
+              decoration: BoxDecoration(
+                color: blockColor,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _buildSkeletonGroupCard(
+              rows: 2,
+              surface: surface,
+              cardBorder: cardBorder,
+              blockColor: blockColor,
+            ),
+            const SizedBox(height: 24),
+            Container(
+              height: 16,
+              width: 130,
+              decoration: BoxDecoration(
+                color: blockColor,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _buildSkeletonGroupCard(
+              rows: 2,
+              surface: surface,
+              cardBorder: cardBorder,
+              blockColor: blockColor,
+            ),
+            const SizedBox(height: 24),
+            Container(
+              height: 16,
+              width: 145,
+              decoration: BoxDecoration(
+                color: blockColor,
+                borderRadius: BorderRadius.circular(6),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _buildSkeletonGroupCard(
+              rows: 1,
+              surface: surface,
+              cardBorder: cardBorder,
+              blockColor: blockColor,
             ),
           ],
         ),
-        child: Center(
-          child: _isSaving
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2.5,
-                  ),
-                )
-              : const Text(
-                  'Simpan Perubahan',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+      ),
+    );
+  }
+
+  Widget _buildSkeletonGroupCard({
+    required int rows,
+    required Color surface,
+    required Color cardBorder,
+    required Color blockColor,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        children: List.generate(rows, (index) {
+          return Column(
+            children: [
+              if (index > 0)
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 18,
+                  endIndent: 18,
+                  color: cardBorder,
                 ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 16,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 12,
+                            width: 120,
+                            decoration: BoxDecoration(
+                              color: blockColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            height: 16,
+                            width: 72,
+                            decoration: BoxDecoration(
+                              color: blockColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      height: 24,
+                      width: 38,
+                      decoration: BoxDecoration(
+                        color: blockColor,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildDateCard({
+    required Color surface,
+    required Color cardBorder,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    return Material(
+      color: surface,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: () => _selectDate(context),
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: cardBorder),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tanggal Terakhir Melahirkan',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      DateFormat('dd MMMM yyyy', 'id').format(_deliveryDate),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: textPrimary,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Ubah',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppPalette.rose,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStickyPillButton() {
+    return SizedBox(
+      height: 54,
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: _isSaving ? null : _saveProfile,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppPalette.rose,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: AppPalette.rose.withValues(alpha: 0.6),
+          disabledForegroundColor: Colors.white,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          shape: const StadiumBorder(),
+        ),
+        child: _isSaving
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : const Text(
+                'Simpan Perubahan',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// Baris metrik kesehatan terpisah (const constructor) agar perubahan fokus pada
+/// satu field tidak memicu rebuild pada field lain saat keyboard muncul.
+class _HealthMetricRow extends StatelessWidget {
+  const _HealthMetricRow({
+    required this.label,
+    required this.controller,
+    required this.focusNode,
+    required this.nextFocusNode,
+    required this.unit,
+    required this.isDark,
+    required this.allowDecimal,
+    this.validator,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final FocusNode? nextFocusNode;
+  final String unit;
+  final bool isDark;
+  final bool allowDecimal;
+  final String? Function(String?)? validator;
+
+  @override
+  Widget build(BuildContext context) {
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+    final unitBadgeBg = isDark ? darkBorder : AppPalette.track;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => focusNode.requestFocus(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  TextFormField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    keyboardType:
+                        TextInputType.numberWithOptions(decimal: allowDecimal),
+                    textInputAction: nextFocusNode != null
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    inputFormatters: [
+                      allowDecimal
+                          ? FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d*'),
+                            )
+                          : FilteringTextInputFormatter.digitsOnly,
+                    ],
+                    onFieldSubmitted: (_) {
+                      if (nextFocusNode != null) {
+                        nextFocusNode!.requestFocus();
+                      } else {
+                        focusNode.unfocus();
+                      }
+                    },
+                    validator: validator,
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                      color: textPrimary,
+                      letterSpacing: -0.2,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: false,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                      hintText: '0',
+                      hintStyle: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w600,
+                        color: textSecondary,
+                      ),
+                      errorStyle: const TextStyle(
+                        fontSize: 11.5,
+                        height: 1.2,
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: unitBadgeBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                unit,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: textSecondary,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -79,13 +79,17 @@ class WorkoutPreviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? darkSurface : lightSurface;
-    final bg = isDark ? darkBackground : lightBackground;
+    final bg = Color.lerp(
+      AppPalette.pageTopColor(isDark),
+      AppPalette.pageBottomColor(isDark),
+      0.42,
+    )!;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
     final cardBorder = isDark ? darkBorder : Colors.transparent;
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
       body: Stack(
         children: [
           // Background Image

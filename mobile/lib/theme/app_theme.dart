@@ -67,16 +67,30 @@ class AppThemeController extends ChangeNotifier {
 class AppTheme {
   const AppTheme._();
 
+  static const String defaultFontFamily = 'Roboto';
+
   static final ThemeData light = _buildLight();
   static final ThemeData dark = _buildDark();
+
+  static const PageTransitionsTheme _applePageTransitions =
+      PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: _GradientCupertinoPageTransitionsBuilder(),
+      TargetPlatform.iOS: _GradientCupertinoPageTransitionsBuilder(),
+      TargetPlatform.windows: _GradientCupertinoPageTransitionsBuilder(),
+      TargetPlatform.macOS: _GradientCupertinoPageTransitionsBuilder(),
+      TargetPlatform.linux: _GradientCupertinoPageTransitionsBuilder(),
+    },
+  );
 
   static ThemeData _buildLight() {
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
-      scaffoldBackgroundColor: lightBackground,
+      fontFamily: defaultFontFamily,
+      scaffoldBackgroundColor: Colors.transparent,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFA855F7),
+        seedColor: AppPalette.rose,
         brightness: Brightness.light,
         surface: lightSurface,
       ),
@@ -84,7 +98,26 @@ class AppTheme {
 
     return base.copyWith(
       cardColor: lightSurface,
-      dialogTheme: const DialogThemeData(backgroundColor: lightSurface),
+      pageTransitionsTheme: _applePageTransitions,
+      splashFactory: InkSparkle.splashFactory,
+      dividerTheme: const DividerThemeData(
+        color: lightBorder,
+        thickness: 0.5,
+        space: 1,
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: lightSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: lightSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: lightSurface,
         contentTextStyle: TextStyle(color: lightTextPrimary),
@@ -92,33 +125,34 @@ class AppTheme {
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: lightSurface,
         foregroundColor: lightTextPrimary,
+        elevation: 2,
       ),
       inputDecorationTheme: InputDecorationTheme(
         fillColor: lightSurface,
         filled: true,
         hintStyle: const TextStyle(color: lightTextSecondary),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: lightBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: lightBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFA855F7), width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppPalette.rose, width: 1.5),
         ),
         disabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: lightBorder),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: Color(0xFFEF4444)),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.5),
         ),
       ),
@@ -127,6 +161,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         foregroundColor: lightTextPrimary,
         elevation: 0,
+        scrolledUnderElevation: 0,
       ),
       textTheme: base.textTheme.apply(
         bodyColor: lightTextPrimary,
@@ -140,9 +175,10 @@ class AppTheme {
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: darkBackground,
+      fontFamily: defaultFontFamily,
+      scaffoldBackgroundColor: Colors.transparent,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFA855F7),
+        seedColor: AppPalette.rose,
         brightness: Brightness.dark,
         surface: darkSurface,
       ),
@@ -150,7 +186,26 @@ class AppTheme {
 
     return base.copyWith(
       cardColor: darkSurface,
-      dialogTheme: const DialogThemeData(backgroundColor: darkSurface),
+      pageTransitionsTheme: _applePageTransitions,
+      splashFactory: InkSparkle.splashFactory,
+      dividerTheme: const DividerThemeData(
+        color: darkBorder,
+        thickness: 0.5,
+        space: 1,
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: darkSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: darkSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
       snackBarTheme: const SnackBarThemeData(
         backgroundColor: darkSurface,
         contentTextStyle: TextStyle(color: darkTextPrimary),
@@ -158,33 +213,34 @@ class AppTheme {
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: darkSurface,
         foregroundColor: darkTextPrimary,
+        elevation: 2,
       ),
       inputDecorationTheme: InputDecorationTheme(
         fillColor: darkSurface,
         filled: true,
         hintStyle: const TextStyle(color: darkTextSecondary),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: darkBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: darkBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFA855F7), width: 1.5),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: AppPalette.rose, width: 1.5),
         ),
         disabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: darkBorder),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: Color(0xFFEF4444)),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.5),
         ),
       ),
@@ -193,12 +249,41 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         foregroundColor: darkTextPrimary,
         elevation: 0,
+        scrolledUnderElevation: 0,
       ),
       textTheme: base.textTheme.apply(
         bodyColor: darkTextPrimary,
         displayColor: darkTextPrimary,
       ),
       iconTheme: const IconThemeData(color: darkIcon),
+    );
+  }
+}
+
+class _GradientCupertinoPageTransitionsBuilder
+    extends CupertinoPageTransitionsBuilder {
+  const _GradientCupertinoPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return super.buildTransitions(
+      route,
+      context,
+      animation,
+      secondaryAnimation,
+      DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: AppPalette.backgroundGradient(isDark),
+        ),
+        child: child,
+      ),
     );
   }
 }

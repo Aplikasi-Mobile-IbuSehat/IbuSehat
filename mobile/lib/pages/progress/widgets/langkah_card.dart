@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/models/activity_model.dart';
-import 'package:mobile/services/activity_service.dart';
-import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/screens/activity_history_screen.dart';
+import 'package:mobile/services/activity_service.dart';
+import 'package:mobile/services/api_cache_manager.dart';
+import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/theme/app_colors.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 class LangkahCard extends StatefulWidget {
   const LangkahCard({super.key});
@@ -13,6 +15,7 @@ class LangkahCard extends StatefulWidget {
 }
 
 class _LangkahCardState extends State<LangkahCard> {
+  static const String _cacheKey = 'activity_summary_langkah';
   ActivitySummaryResponse? _data;
   Object? _error;
   bool _loading = true;
@@ -21,17 +24,24 @@ class _LangkahCardState extends State<LangkahCard> {
   @override
   void initState() {
     super.initState();
+    final cached = ApiCacheManager.instance.getCachedSync(_cacheKey);
+    if (cached is ActivitySummaryResponse) {
+      _data = cached;
+      _loading = false;
+    }
     _load();
   }
 
-  Future<void> refresh() => _load();
+  Future<void> refresh() => _load(forceRefresh: true);
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _missingToken = false;
-    });
+  Future<void> _load({bool forceRefresh = false}) async {
+    if (mounted) {
+      setState(() {
+        _loading = _data == null;
+        _error = null;
+        _missingToken = false;
+      });
+    }
 
     try {
       final loggedIn = await AuthService.instance.isLoggedIn;
@@ -46,35 +56,34 @@ class _LangkahCardState extends State<LangkahCard> {
         return;
       }
 
-      final d = await ActivityService.fetchSummary();
+      final d = await ApiCacheManager.instance.getOrFetch(
+        _cacheKey,
+        () => ActivityService.fetchSummary(),
+        forceRefresh: forceRefresh,
+      );
 
       if (!mounted) return;
 
       setState(() {
-        _data = d;
+        if (d is ActivitySummaryResponse) _data = d;
         _loading = false;
+        _error = null;
       });
     } catch (e, st) {
-      debugPrint("LangkahCard error: $e\n$st");
+      debugPrint('LangkahCard error: $e\n$st');
       if (!mounted) return;
       setState(() {
-        _error = e;
+        if (_data == null) _error = e;
         _loading = false;
       });
     }
   }
 
   String _mainStepsLine() {
-    if (_loading) {
-      return '...';
+    if (_loading && _data == null) {
+      return '1.250';
     }
-    if (_missingToken) {
-      return '--';
-    }
-    if (_error != null) {
-      return 'Error';
-    }
-    if (_data == null) {
+    if (_missingToken || (_error != null && _data == null) || _data == null) {
       return '--';
     }
 
@@ -85,13 +94,6 @@ class _LangkahCardState extends State<LangkahCard> {
     return '$steps';
   }
 
-  String get _stepsSuffix {
-    if (_loading || _missingToken || _error != null || _data == null) {
-      return '';
-    }
-    return 'langkah hari ini';
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -99,6 +101,7 @@ class _LangkahCardState extends State<LangkahCard> {
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
     final border = isDark ? darkBorder : lightBorder;
+    const accent = Color(0xFF6D4AE0);
 
     return GestureDetector(
       onTap: () {
@@ -107,79 +110,95 @@ class _LangkahCardState extends State<LangkahCard> {
           MaterialPageRoute(builder: (_) => const ActivityHistoryScreen()),
         );
       },
-
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: cardColor,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: border),
-        ),
-
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Langkah',
-
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
+      child: Skeletonizer(
+        enabled: _loading && _data == null,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.directions_walk_rounded,
+                    size: 16,
+                    color: accent,
                   ),
-                ),
-
-                Icon(Icons.chevron_right, color: textSecondary, size: 20),
-              ],
-            ),
-
-            const SizedBox(height: 8),
-
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _mainStepsLine(),
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: textPrimary,
-                  letterSpacing: -0.3,
-                  height: 1.1,
-                ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Langkah',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: textPrimary,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: textSecondary,
+                    size: 18,
+                  ),
+                ],
               ),
-            ),
-            if (_stepsSuffix.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                _stepsSuffix,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: textSecondary,
-                ),
+              const SizedBox(height: 14),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _mainStepsLine(),
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        color: textPrimary,
+                        letterSpacing: -0.8,
+                        height: 1.0,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'langkah hari ini',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Divider(color: border, height: 1),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Target 10.500 langkah',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ],
-
-            const SizedBox(height: 16),
-            Divider(color: border, height: 1),
-
-            const SizedBox(height: 12),
-            Text(
-              'Target 10.500 langkah',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: textSecondary,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -20,7 +20,7 @@ class AuthPage extends StatefulWidget {
 class _AuthPageState extends State<AuthPage> {
   bool _busy = false;
 
-  // ── WEB (aktif) ───────────────────────────────────────────────────────
+  // ── WEB ───────────────────────────────────────────────────────────────
   // Di browser tombol login dirender oleh Google Identity Services, dan
   // hasilnya datang lewat stream event — bukan lewat onPressed biasa.
   bool _googleReady = false;
@@ -81,6 +81,18 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 
+  // ── MOBILE (Android/iOS) ──────────────────────────────────────────────
+  Future<void> _onGooglePressed() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+
+    final result = await AuthService.instance.signInWithGoogle();
+
+    if (!mounted) return;
+    await _handleAuthResult(result);
+  }
+
+  // ── Dipakai bersama oleh WEB dan MOBILE ───────────────────────────────
   Future<void> _handleAuthResult(AuthResult result) async {
     switch (result) {
       case AuthCancelled():
@@ -116,17 +128,43 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  Widget _buildGoogleButton() {
-    if (!kIsWeb) {
-      return Center(
-        child: Text(
-          'Login Google untuk mobile sedang dinonaktifkan.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+  Widget _buildMobileGoogleButton() {
+    return OutlinedButton.icon(
+      onPressed: _busy ? null : _onGooglePressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF1F1F1F),
+        side: BorderSide(color: Colors.grey.shade300, width: 1),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(30),
         ),
-      );
-    }
+        overlayColor: Colors.grey.shade200,
+        elevation: 0,
+        textStyle: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          fontFamily: 'Roboto',
+        ),
+      ),
+      icon: _busy
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1F1F1F)),
+              ),
+            )
+          : Image.asset('assets/icons/google.webp', height: 20),
+      label: Text(_busy ? 'Memproses...' : 'Continue with Google'),
+    );
+  }
 
+  Widget _buildGoogleButton() {
+    // Android / iOS
+    if (!kIsWeb) return _buildMobileGoogleButton();
+
+    // Web
     if (_googleInitError != null) {
       return Center(
         child: Text(
@@ -158,52 +196,6 @@ class _AuthPageState extends State<AuthPage> {
       },
     );
   }
-
-  // ── MOBILE (Android/iOS) — dinonaktifkan sementara, JANGAN DIHAPUS ────
-  // Untuk mengaktifkan lagi: buka komentar method ini, tombol MOBILE di
-  // build(), dan AuthService.signInWithGoogle().
-  //
-  // Future<void> _onGooglePressed() async {
-  //   if (_busy) return;
-  //   setState(() => _busy = true);
-  //
-  //   final result = await AuthService.instance.signInWithGoogle();
-  //
-  //   if (!mounted) return;
-  //
-  //   switch (result) {
-  //     case AuthCancelled():
-  //       setState(() => _busy = false);
-  //       return;
-  //
-  //     case AuthFailure(:final message):
-  //       setState(() => _busy = false);
-  //       ScaffoldMessenger.of(context).showSnackBar(
-  //         SnackBar(
-  //           content: Text(message),
-  //           backgroundColor: Colors.red.shade700,
-  //           behavior: SnackBarBehavior.floating,
-  //         ),
-  //       );
-  //       return;
-  //
-  //     case AuthSuccess():
-  //       await AuthService.instance.syncUserFromApi();
-  //       final user = await AuthService.instance.currentUser;
-  //       if (!mounted) return;
-  //
-  //       setState(() => _busy = false);
-  //
-  //       final isDone = user?.isOnboardingDone ?? false;
-  //       Navigator.pushReplacement(
-  //         context,
-  //         MaterialPageRoute(
-  //           builder: (_) => isDone ? const MainPage() : const OnboardingPage(),
-  //         ),
-  //       );
-  //       return;
-  //   }
-  // }
 
   @override
   Widget build(BuildContext context) {
@@ -247,55 +239,11 @@ class _AuthPageState extends State<AuthPage> {
                     style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
                   ),
                   const SizedBox(height: 40),
-                  // ── WEB (aktif): tombol resmi Google Identity Services ──
                   SizedBox(
                     width: double.infinity,
                     height: 54,
                     child: _buildGoogleButton(),
                   ),
-                  // ── MOBILE (Android/iOS) — dinonaktifkan sementara,
-                  //    JANGAN DIHAPUS. Tombol asli login Google mobile. ──
-                  //
-                  // SizedBox(
-                  //   width: double.infinity,
-                  //   height: 54,
-                  //   child: OutlinedButton.icon(
-                  //     onPressed: _busy ? null : _onGooglePressed,
-                  //     style: OutlinedButton.styleFrom(
-                  //       backgroundColor: Colors.white,
-                  //       foregroundColor: const Color(
-                  //         0xFF1F1F1F,
-                  //       ),
-                  //       side: BorderSide(color: Colors.grey.shade300, width: 1),
-                  //       shape: RoundedRectangleBorder(
-                  //         borderRadius: BorderRadius.circular(30),
-                  //       ),
-                  //       overlayColor: Colors.grey.shade200,
-                  //       elevation: 0,
-                  //       textStyle: const TextStyle(
-                  //         fontSize: 15,
-                  //         fontWeight: FontWeight.w500,
-                  //         fontFamily:
-                  //             'Roboto',
-                  //       ),
-                  //     ),
-                  //     icon: _busy
-                  //         ? const SizedBox(
-                  //             width: 20,
-                  //             height: 20,
-                  //             child: CircularProgressIndicator(
-                  //               strokeWidth: 2,
-                  //               valueColor: AlwaysStoppedAnimation<Color>(
-                  //                 Color(0xFF1F1F1F),
-                  //               ),
-                  //             ),
-                  //           )
-                  //         : Image.asset('assets/icons/google.webp', height: 20),
-                  //     label: Text(
-                  //       _busy ? 'Memproses...' : 'Continue with Google',
-                  //     ),
-                  //   ),
-                  // ),
                   const SizedBox(height: 16),
                   Text(
                     'By continuing, you agree to our\nTerms of Service and Privacy Policy',

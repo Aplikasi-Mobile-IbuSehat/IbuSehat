@@ -1,18 +1,23 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile/config/api_config.dart';
 import 'package:mobile/models/food.dart';
+import 'package:mobile/models/sync_status.dart';
 import 'package:mobile/pages/diet/add_food_page.dart';
 import 'package:mobile/pages/diet/food_detail_page.dart';
+import 'package:mobile/providers/progress_provider.dart';
+import 'package:mobile/repositories/food_log_repository.dart';
 import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/services/sync_service.dart';
 import 'package:mobile/theme/app_colors.dart';
-import 'package:provider/provider.dart';
-import 'package:mobile/providers/progress_provider.dart';
-import 'package:skeletonizer/skeletonizer.dart';
 import 'package:mobile/widgets/custom_toast.dart';
+import 'package:mobile/widgets/sync_status_inline_label.dart';
+import 'package:provider/provider.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 class DietFoodLogSection extends StatefulWidget {
   const DietFoodLogSection({
@@ -29,88 +34,107 @@ class DietFoodLogSection extends StatefulWidget {
 }
 
 class DietFoodLogSectionState extends State<DietFoodLogSection> {
+  static const int _previewCount = 3;
+
   bool _isLoading = true;
-  bool _hasError = false;
-  bool _retryScheduled = false;
+  bool _isExpanded = false;
   final List<Food> _foodLog = [];
 
   @override
   void initState() {
     super.initState();
-    _fetchFoodLogs();
+    FoodLogRepository.instance.changeNotifier.addListener(_onRepoChanged);
+    AuthService.instance.userNotifier.addListener(_onRepoChanged);
+    _loadLocalAndReconcile();
   }
 
   @override
   void dispose() {
-    _retryScheduled = false;
+    FoodLogRepository.instance.changeNotifier.removeListener(_onRepoChanged);
+    AuthService.instance.userNotifier.removeListener(_onRepoChanged);
     super.dispose();
   }
 
-  Future<void> refresh({bool forceRefresh = false}) => _fetchFoodLogs(forceRefresh: forceRefresh);
-
-  void _scheduleAutoRetry() {
-    if (_retryScheduled || !mounted) return;
-    _retryScheduled = true;
-    Future.delayed(const Duration(seconds: 5), () {
-      if (!mounted || !_hasError) return;
-      _retryScheduled = false;
-      _fetchFoodLogs(forceRefresh: true);
-    });
+  void _onRepoChanged() {
+    unawaited(_reloadLocalOnly());
   }
 
-  Future<Map<String, String>> _jsonHeaders() async {
-    return AuthService.instance.jsonHeadersWithAuth();
+  Future<int?> _resolveUserId() async {
+    final user = await AuthService.instance.currentUser;
+    return user?.effectiveId;
   }
 
-  Future<void> _fetchFoodLogs({bool forceRefresh = false}) async {
-    if (forceRefresh) {
-      ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/food-logs');
+  Future<void> _reloadLocalOnly() async {
+    final userId = await _resolveUserId();
+    if (!mounted) return;
+    if (userId == null) {
+      setState(() {
+        _foodLog.clear();
+        _isLoading = false;
+      });
+      _notifyTotalKcal();
+      return;
     }
 
-    if (mounted) {
-      setState(() {
-        _isLoading = _foodLog.isEmpty;
-        _hasError = false;
-        _retryScheduled = false;
-      });
+    final items = await FoodLogRepository.instance.getLogsForDate(userId);
+    if (!mounted) return;
+    setState(() {
+      _foodLog
+        ..clear()
+        ..addAll(items);
+      _isLoading = false;
+    });
+    _notifyTotalKcal();
+  }
+
+  Future<void> _loadLocalAndReconcile({bool forceRefresh = false}) async {
+    await _reloadLocalOnly();
+
+    final userId = await _resolveUserId();
+    if (userId == null) return;
+
+    if (forceRefresh) {
+      await SyncService.instance.syncAll(includeCatalog: false);
     }
 
     try {
-      final cacheKey = '${ApiConfig.apiBaseUrl}/food-logs';
-      final data = await ApiCacheManager.instance.getOrFetch(cacheKey, () async {
-        final response = await http.get(
-          Uri.parse(cacheKey),
-          headers: await _jsonHeaders(),
-        );
-        if (response.statusCode == 200) {
-          final json = jsonDecode(response.body);
-          return json['data'] as List<dynamic>;
-        }
-        throw Exception('Gagal memuat log makanan');
-      });
+      final token = await AuthService.instance.token;
+      if (token == null || token.isEmpty) return;
 
-      if (!mounted) return;
-      setState(() {
-        _foodLog
-          ..clear()
-          ..addAll((data as List<dynamic>).map((e) => Food.fromLogJson(e)));
-        _isLoading = false;
-        _hasError = false;
-      });
-      _notifyTotalKcal();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasError = true;
-      });
-      _scheduleAutoRetry();
+      final todayStr = FoodLogRepository.formatDate(DateTime.now());
+      final response = await http
+          .get(
+            Uri.parse('${ApiConfig.apiBaseUrl}/food-logs?date=$todayStr'),
+            headers: await AuthService.instance.jsonHeadersWithAuth(),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final activeId = (await AuthService.instance.currentUser)?.effectiveId;
+        if (activeId != userId) return;
+
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = (json['data'] as List<dynamic>?) ?? const <dynamic>[];
+        await FoodLogRepository.instance.upsertServerLogs(userId, data);
+        ConnectivityService.instance.reportSuccess();
+      }
+    } catch (e) {
+      if (ConnectivityService.isNetworkOrServerError(e)) {
+        unawaited(ConnectivityService.instance.reportFailure());
+      }
     }
   }
 
+  Future<void> refresh({bool forceRefresh = false}) =>
+      _loadLocalAndReconcile(forceRefresh: forceRefresh);
+
   Future<void> _handleAddFood() async {
     if (_foodLog.length >= widget.maxItems) {
-      CustomToast.show(context, 'Maksimal ${widget.maxItems} makanan per hari. Hapus salah satu dulu.', isError: true);
+      CustomToast.show(
+        context,
+        'Maksimal ${widget.maxItems} makanan per hari. Hapus salah satu dulu.',
+        isError: true,
+      );
       return;
     }
 
@@ -120,31 +144,21 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
     );
     if (result == null) return;
 
+    final userId = await _resolveUserId();
+    if (userId == null) return;
+
     try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.apiBaseUrl}/food-logs'),
-        headers: await _jsonHeaders(),
-        body: jsonEncode({
-          'makanan_id': result.id,
-          'nama_makanan': result.name,
-          'weight': result.weight,
-          'kcal': result.kcal,
-          'protein': result.protein,
-          'carbs': result.carbs,
-          'fat': result.fat,
-          'category': result.category,
-        }),
-      );
-      if (response.statusCode == 201 && mounted) {
-        ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/food-logs');
-        final data = jsonDecode(response.body)['data'];
-        setState(() {
-          _foodLog.add(Food.fromLogJson(data));
-        });
-        _notifyTotalKcal();
-        context.read<ProgressProvider>().fetchSummary(forceRefresh: true);
+      await FoodLogRepository.instance.addLog(userId: userId, food: result);
+      await _reloadLocalOnly();
+      if (mounted) {
+        unawaited(context.read<ProgressProvider>().fetchSummary());
       }
-    } catch (_) {}
+      unawaited(SyncService.instance.triggerSync());
+    } catch (_) {
+      if (mounted) {
+        CustomToast.show(context, 'Gagal menyimpan makanan', isError: true);
+      }
+    }
   }
 
   void _notifyTotalKcal() {
@@ -158,8 +172,8 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildSectionHeader('Daftar Makanan', _handleAddFood),
-        const SizedBox(height: 20),
-        _buildFoodList(),
+        const SizedBox(height: 12),
+        _buildFoodBentoContainer(),
       ],
     );
   }
@@ -167,33 +181,60 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
   Widget _buildSectionHeader(String title, VoidCallback onAction) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final cardColor = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : lightBorder;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-            letterSpacing: -0.3,
-          ),
-        ),
-        GestureDetector(
-          onTap: onAction,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: cardColor,
-              shape: BoxShape.circle,
-              border: Border.all(color: border),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: textPrimary,
+                letterSpacing: -0.3,
+              ),
             ),
-            child: const Icon(
-              Icons.add_rounded,
-              color: Color(0xFF8B5CF6),
-              size: 20,
+            const SizedBox(width: 8),
+            Text(
+              '${_foodLog.length}/${widget.maxItems}',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: textSecondary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        InkWell(
+          onTap: onAction,
+          borderRadius: BorderRadius.circular(10),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.add_rounded,
+                  color: AppPalette.rose,
+                  size: 18,
+                ),
+                SizedBox(width: 2),
+                Text(
+                  'Tambah',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppPalette.rose,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -201,99 +242,301 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
     );
   }
 
-  Widget _buildFoodList() {
+  Widget _buildFoodBentoContainer() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
     final cardColor = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : lightBorder;
-    if (_isLoading) {
-      return _buildFoodSkeleton(isDark: isDark, cardColor: cardColor, border: border);
-    }
-    if (_hasError) {
-      return _buildErrorState('Gagal memuat log makanan', () => refresh(forceRefresh: true));
-    }
-    if (_foodLog.isEmpty) {
-      return _buildEmptyState(Icons.restaurant_menu_rounded, 'Belum ada makanan dicatat');
+    final border = isDark ? const Color(0xFF2E2A36) : const Color(0xFFEAE6F0);
+
+    if (_isLoading && _foodLog.isEmpty) {
+      return _buildFoodSkeleton(
+        isDark: isDark,
+        cardColor: cardColor,
+        border: border,
+      );
     }
 
+    if (_foodLog.isEmpty) {
+      return _buildEmptyState(
+        Icons.restaurant_menu_rounded,
+        'Belum ada makanan dicatat hari ini',
+      );
+    }
+
+    final totalProtein = _foodLog.fold<double>(0, (s, f) => s + f.protein);
+    final totalCarbs = _foodLog.fold<double>(0, (s, f) => s + f.carbs);
+    final totalFat = _foodLog.fold<double>(0, (s, f) => s + f.fat);
+    final hasMore = _foodLog.length > _previewCount;
+    final isExpanded = _isExpanded && hasMore;
+    final visibleCount = isExpanded
+        ? _foodLog.length
+        : (hasMore ? _previewCount : _foodLog.length);
+
     return Container(
-      height: 200,
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: border),
       ),
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        itemCount: _foodLog.length,
-        separatorBuilder: (context, index) => const SizedBox(height: 8),
-        itemBuilder: (context, index) {
-          final Food food = _foodLog[index];
-          return GestureDetector(
-            onTap: () => _showItemOptionsSheet(index),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: border),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _buildMacroMetric(
+                    label: 'Protein',
+                    value: '${totalProtein.toStringAsFixed(0)} g',
+                    dotColor: const Color(0xFF7C3AED),
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                  ),
+                ),
+                Container(width: 1, height: 24, color: border),
+                Expanded(
+                  child: _buildMacroMetric(
+                    label: 'Karbo',
+                    value: '${totalCarbs.toStringAsFixed(0)} g',
+                    dotColor: const Color(0xFF2C7BE5),
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                  ),
+                ),
+                Container(width: 1, height: 24, color: border),
+                Expanded(
+                  child: _buildMacroMetric(
+                    label: 'Lemak',
+                    value: '${totalFat.toStringAsFixed(0)} g',
+                    dotColor: const Color(0xFFD97706),
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: border),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              itemCount: visibleCount,
+              separatorBuilder: (_, _) => Divider(
+                height: 1,
+                thickness: 1,
+                indent: 68,
+                endIndent: 16,
+                color: border,
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: _getFoodColor(food),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Icon(
-                      _getFoodIcon(food),
-                      color: Colors.white,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          food.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                            color: textPrimary,
+              itemBuilder: (context, index) {
+                final Food food = _foodLog[index];
+                final accent = _getFoodColor(food);
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => _showItemOptionsSheet(index),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color:
+                                  accent.withValues(alpha: isDark ? 0.18 : 0.10),
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            child: Icon(
+                              _getFoodIcon(food),
+                              color: accent,
+                              size: 19,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${food.weight.toStringAsFixed(0)} g',
-                          style: TextStyle(color: textSecondary, fontSize: 12),
-                        ),
-                      ],
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  height: 20,
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      food.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14.5,
+                                        height: 1.2,
+                                        color: textPrimary,
+                                        letterSpacing: -0.1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                SizedBox(
+                                  height: 18,
+                                  child: Row(
+                                    children: [
+                                      Text(
+                                        '${food.weight.toStringAsFixed(0)} g',
+                                        style: TextStyle(
+                                          color: textSecondary,
+                                          fontSize: 12.5,
+                                          height: 1.2,
+                                          fontWeight: FontWeight.w400,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                      SyncStatusInlineLabel(
+                                        status: food.syncStatus,
+                                        textSecondary: textSecondary,
+                                        fontSize: 12.0,
+                                        onRetry: food.localId == null
+                                            ? null
+                                            : () {
+                                                SyncService.instance
+                                                    .retryLogItem(
+                                                  table: 'food_logs_local',
+                                                  localId: food.localId!,
+                                                );
+                                              },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            '${food.kcal.toStringAsFixed(0)} kkal',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: textPrimary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: textSecondary.withValues(alpha: 0.6),
+                            size: 18,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Text(
-                    '${food.kcal.toStringAsFixed(0)} kcal',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                      color: textPrimary,
-                    ),
+                );
+              },
+            ),
+          ),
+          if (hasMore) ...[
+            Divider(height: 1, thickness: 1, color: border),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  setState(() {
+                    _isExpanded = !_isExpanded;
+                  });
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        isExpanded
+                            ? 'Tampilkan Lebih Sedikit'
+                            : 'Tampilkan Semua',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppPalette.rose,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        isExpanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        color: AppPalette.rose,
+                        size: 18,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Icon(Icons.chevron_right_rounded, color: textSecondary, size: 18),
-                ],
+                ),
               ),
             ),
-          );
-        },
+          ],
+        ],
       ),
+    );
+  }
+
+  Widget _buildMacroMetric({
+    required String label,
+    required String value,
+    required Color dotColor,
+    required Color textPrimary,
+    required Color textSecondary,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: textSecondary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w700,
+            color: textPrimary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 
@@ -302,8 +545,13 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
     required Color cardColor,
     required Color border,
   }) {
-    final shimmerBase = isDark ? const Color(0xFF2A2A2A) : const Color(0xFFEEEEEE);
-    final shimmerHighlight = isDark ? const Color(0xFF3A3A3A) : const Color(0xFFFFFFFF);
+    final shimmerBase =
+        isDark ? const Color(0xFF2A2A2A) : const Color(0xFFEEEEEE);
+    final shimmerHighlight =
+        isDark ? const Color(0xFF3A3A3A) : const Color(0xFFFFFFFF);
+    final blockColor =
+        isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE5E5EA);
+
     return Skeletonizer(
       enabled: true,
       effect: ShimmerEffect(
@@ -312,64 +560,65 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
         duration: const Duration(milliseconds: 1200),
       ),
       child: Container(
-        height: 200,
         decoration: BoxDecoration(
           color: cardColor,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(color: border),
         ),
         child: ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
           itemCount: 3,
-          separatorBuilder: (_, __) => const SizedBox(height: 8),
-          itemBuilder: (_, __) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: border),
-            ),
+          separatorBuilder: (_, _) => Divider(
+            height: 1,
+            thickness: 1,
+            indent: 68,
+            endIndent: 16,
+            color: border,
+          ),
+          itemBuilder: (_, _) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             child: Row(
               children: [
                 Container(
-                  width: 48,
-                  height: 48,
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0),
-                    borderRadius: BorderRadius.circular(12),
+                    color: blockColor,
+                    borderRadius: BorderRadius.circular(11),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
                         height: 14,
-                        width: double.infinity,
+                        width: 130,
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0),
+                          color: blockColor,
                           borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                       const SizedBox(height: 6),
                       Container(
                         height: 11,
-                        width: 80,
+                        width: 56,
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0),
+                          color: blockColor,
                           borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
                 Container(
-                  height: 13,
-                  width: 60,
+                  height: 14,
+                  width: 52,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0),
+                    color: blockColor,
                     borderRadius: BorderRadius.circular(6),
                   ),
                 ),
@@ -382,130 +631,120 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
   }
 
   void _showItemOptionsSheet(int index) {
-    showGeneralDialog(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? darkSurface : lightSurface;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final border = isDark ? darkBorder : lightBorder;
+
+    showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss',
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 400),
-      pageBuilder: (context, anim1, anim2) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Align(
-          alignment: Alignment.bottomCenter,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(24, 0, 24, 40),
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
-              decoration: BoxDecoration(
-                color: isDark ? darkSurface : Colors.white,
-                borderRadius: BorderRadius.circular(32),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
+      backgroundColor: surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: border,
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  _foodLog[index].name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                    letterSpacing: -0.3,
                   ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Opsi Makanan',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? darkTextPrimary : const Color(0xFF1F1235),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
+                ),
+                const SizedBox(height: 18),
+                if (_foodLog[index].syncStatus == SyncStatus.failed &&
+                    _foodLog[index].localId != null) ...[
                   _buildBottomSheetOption(
-                    icon: Icons.edit_rounded,
-                    title: 'Edit',
-                    color: isDark ? darkTextPrimary : const Color(0xFF1F1235),
-                    onTap: () async {
-                      Navigator.pop(context);
-                      final original = _foodLog[index];
-                      final updated = await Navigator.push<Food>(
-                        context,
-                        MaterialPageRoute(builder: (context) => FoodDetailPage(food: original)),
+                    icon: Icons.refresh_rounded,
+                    title: 'Coba Sinkronkan Ulang',
+                    color: AppPalette.rose,
+                    onTap: () {
+                      final localId = _foodLog[index].localId!;
+                      Navigator.pop(sheetCtx);
+                      unawaited(
+                        SyncService.instance.retryLogItem(
+                          table: 'food_logs_local',
+                          localId: localId,
+                        ),
                       );
-                      if (updated == null) return;
-                      try {
-                        final response = await http.put(
-                          Uri.parse('${ApiConfig.apiBaseUrl}/food-logs/${original.id}'),
-                          headers: await _jsonHeaders(),
-                          body: jsonEncode({
-                            'makanan_id': updated.id,
-                            'nama_makanan': updated.name,
-                            'weight': updated.weight,
-                            'kcal': updated.kcal,
-                            'protein': updated.protein,
-                            'carbs': updated.carbs,
-                            'fat': updated.fat,
-                            'category': updated.category,
-                          }),
-                        );
-                        if (response.statusCode == 200 && mounted) {
-                          ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/food-logs');
-                          final data = jsonDecode(response.body)['data'];
-                          setState(() {
-                            _foodLog[index] = Food.fromLogJson(data);
-                          });
-                          _notifyTotalKcal();
-                          context.read<ProgressProvider>().fetchSummary(forceRefresh: true);
-                        }
-                      } catch (_) {}
                     },
                   ),
-                  const SizedBox(height: 12),
-                  _buildBottomSheetOption(
-                    icon: Icons.delete_outline_rounded,
-                    title: 'Hapus',
-                    color: Colors.red,
-                    onTap: () async {
-                      Navigator.pop(context);
-                      final foodId = _foodLog[index].id;
-                      try {
-                        final response = await http.delete(
-                          Uri.parse('${ApiConfig.apiBaseUrl}/food-logs/$foodId'),
-                          headers: await _jsonHeaders(),
-                        );
-                        if (response.statusCode == 200 && mounted) {
-                          ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/food-logs');
-                          setState(() {
-                            _foodLog.removeAt(index);
-                          });
-                          _notifyTotalKcal();
-                          context.read<ProgressProvider>().fetchSummary(forceRefresh: true);
-                        }
-                      } catch (_) {}
-                    },
-                  ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                 ],
-              ),
+                _buildBottomSheetOption(
+                  icon: Icons.edit_rounded,
+                  title: 'Edit Porsi & Berat',
+                  color: textPrimary,
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    final original = _foodLog[index];
+                    final updated = await Navigator.push<Food>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => FoodDetailPage(food: original),
+                      ),
+                    );
+                    if (updated == null) return;
+                    final userId = await _resolveUserId();
+                    final localId = original.localId;
+                    if (userId == null || localId == null) return;
+
+                    await FoodLogRepository.instance.updateLog(
+                      userId: userId,
+                      localId: localId,
+                      updated: updated,
+                    );
+                    await _reloadLocalOnly();
+                    if (mounted) {
+                      unawaited(context.read<ProgressProvider>().fetchSummary());
+                    }
+                    unawaited(SyncService.instance.triggerSync());
+                  },
+                ),
+                const SizedBox(height: 10),
+                _buildBottomSheetOption(
+                  icon: Icons.delete_outline_rounded,
+                  title: 'Hapus dari Catatan',
+                  color: Colors.red,
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    final original = _foodLog[index];
+                    final userId = await _resolveUserId();
+                    final localId = original.localId;
+                    if (userId == null || localId == null) return;
+
+                    await FoodLogRepository.instance.deleteLog(
+                      userId: userId,
+                      localId: localId,
+                    );
+                    await _reloadLocalOnly();
+                    if (mounted) {
+                      unawaited(context.read<ProgressProvider>().fetchSummary());
+                    }
+                    unawaited(SyncService.instance.triggerSync());
+                  },
+                ),
+              ],
             ),
           ),
-        );
-      },
-      transitionBuilder: (context, anim1, anim2, child) {
-        return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 1),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: anim1, curve: Curves.easeOutCubic)),
-          child: FadeTransition(opacity: anim1, child: child),
         );
       },
     );
@@ -523,7 +762,7 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.05),
+          color: color.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
@@ -533,7 +772,7 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
             Text(
               title,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: color,
               ),
@@ -544,49 +783,29 @@ class DietFoodLogSectionState extends State<DietFoodLogSection> {
     );
   }
 
-  Widget _buildErrorState(String message, VoidCallback onRetry) {
+  Widget _buildEmptyState(IconData icon, String message) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final border = isDark ? const Color(0xFF2E2A36) : const Color(0xFFEAE6F0);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: isDark ? darkSurface : lightSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? darkBorder : lightBorder),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: border),
       ),
       child: Column(
         children: [
-          Icon(Icons.cloud_off_rounded, size: 40, color: Colors.grey.shade400),
+          Icon(icon, size: 30, color: Colors.grey.shade400),
           const SizedBox(height: 10),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade500, fontWeight: FontWeight.w500),
-          ),
-          const SizedBox(height: 12),
-          TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(IconData icon, String message) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 36),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: isDark ? darkSurface : lightSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? darkBorder : lightBorder),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 44, color: Colors.grey.shade300),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            style: TextStyle(color: Colors.grey.shade400, fontWeight: FontWeight.w500),
+            style: TextStyle(
+              color: isDark ? darkTextSecondary : lightTextSecondary,
+              fontWeight: FontWeight.w500,
+              fontSize: 13,
+            ),
           ),
         ],
       ),

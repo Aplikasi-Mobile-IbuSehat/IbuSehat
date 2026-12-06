@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:mobile/pages/beranda/share_achievement_page.dart';
 import 'package:mobile/services/streak_service.dart';
 import 'package:mobile/models/streak_models.dart';
@@ -87,14 +87,12 @@ class _StreakDetailPageState extends State<StreakDetailPage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final surface = isDark ? darkSurface : lightSurface;
-    final bgColor = isDark ? darkBackground : const Color(0xFFF8F8FF);
 
     if (_isLoading) {
       return Scaffold(
-        backgroundColor: bgColor,
+        backgroundColor: Colors.transparent,
         appBar: AppBar(
-          backgroundColor: surface,
+          backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           centerTitle: true,
@@ -123,9 +121,9 @@ class _StreakDetailPageState extends State<StreakDetailPage> {
     final longestStreak = _streakData?.streakLongest ?? widget.longestStreak;
 
     return Scaffold(
-      backgroundColor: bgColor,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: surface,
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,

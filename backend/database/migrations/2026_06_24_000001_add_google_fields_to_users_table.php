@@ -8,7 +8,7 @@ return new class extends Migration
 {
     /**
      * Run the migrations.
-     * Tambah kolom Google OAuth, profil, onboarding, dan FCM ke tabel users.
+     * Tambah kolom Google OAuth, profil, dan onboarding ke tabel users.
      */
     public function up(): void
     {
@@ -26,14 +26,9 @@ return new class extends Migration
                 $table->boolean('is_onboarding_done')->default(false)->after('avatar');
             }
 
-            // Firebase Cloud Messaging token
-            if (!Schema::hasColumn('users', 'fcm_token')) {
-                $table->string('fcm_token')->nullable()->after('is_onboarding_done');
-            }
-
             // Health/profile data
             if (!Schema::hasColumn('users', 'height')) {
-                $table->float('height')->nullable()->after('fcm_token');        // cm
+                $table->float('height')->nullable()->after('is_onboarding_done'); // cm
             }
             if (!Schema::hasColumn('users', 'weight')) {
                 $table->float('weight')->nullable()->after('height');           // kg
@@ -57,7 +52,7 @@ return new class extends Migration
     {
         Schema::table('users', function (Blueprint $table) {
             $columnsToDrop = [];
-            foreach (['google_id', 'avatar', 'is_onboarding_done', 'fcm_token', 'height', 'weight', 'waist', 'birth_date', 'gender'] as $col) {
+            foreach (['google_id', 'avatar', 'is_onboarding_done', 'height', 'weight', 'waist', 'birth_date', 'gender'] as $col) {
                 if (Schema::hasColumn('users', $col)) {
                     $columnsToDrop[] = $col;
                 }

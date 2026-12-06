@@ -147,7 +147,6 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? darkBackground : lightBackground;
     final surface = isDark ? darkSurface : lightSurface;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
@@ -155,7 +154,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
     final chipBg = isDark ? _kChipBgDark : _kChipBgLight;
 
     return Scaffold(
-      backgroundColor: bgColor,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         child: RefreshIndicator(
           color: _kPrimary,

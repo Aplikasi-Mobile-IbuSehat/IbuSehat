@@ -1,17 +1,23 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile/config/api_config.dart';
 import 'package:mobile/models/supplement.dart';
-import 'package:mobile/pages/diet/supplement_detail_page.dart';
+import 'package:mobile/models/sync_status.dart';
 import 'package:mobile/pages/diet/add_supplement_page.dart';
+import 'package:mobile/pages/diet/supplement_detail_page.dart';
+import 'package:mobile/repositories/supplement_log_repository.dart';
 import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/auth_service.dart';
-import 'package:mobile/services/fcm_service.dart';
+import 'package:mobile/services/supplement_reminder_service.dart';
+import 'package:mobile/services/sync_service.dart';
 import 'package:mobile/theme/app_colors.dart';
-import 'package:skeletonizer/skeletonizer.dart';
 import 'package:mobile/widgets/custom_toast.dart';
+import 'package:mobile/widgets/sync_status_inline_label.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 class DietSupplementListSection extends StatefulWidget {
   const DietSupplementListSection({
@@ -22,201 +28,119 @@ class DietSupplementListSection extends StatefulWidget {
   final int maxItems;
 
   @override
-  State<DietSupplementListSection> createState() => DietSupplementListSectionState();
+  State<DietSupplementListSection> createState() =>
+      DietSupplementListSectionState();
 }
 
 class DietSupplementListSectionState extends State<DietSupplementListSection> {
   bool _isLoading = true;
-  bool _hasError = false;
-  bool _retryScheduled = false;
   final List<Supplement> _supplements = [];
 
   @override
   void initState() {
     super.initState();
-    _fetchSupplementLogs();
+    SupplementLogRepository.instance.changeNotifier.addListener(_onRepoChanged);
+    AuthService.instance.userNotifier.addListener(_onRepoChanged);
+    _loadLocalAndReconcile();
   }
 
   @override
   void dispose() {
-    _retryScheduled = false;
+    SupplementLogRepository.instance.changeNotifier
+        .removeListener(_onRepoChanged);
+    AuthService.instance.userNotifier.removeListener(_onRepoChanged);
     super.dispose();
   }
 
-  Future<void> refresh({bool forceRefresh = false}) =>
-      _fetchSupplementLogs(forceRefresh: forceRefresh);
+  void _onRepoChanged() {
+    unawaited(_reloadLocalOnly());
+  }
 
-  void _scheduleAutoRetry() {
-    if (_retryScheduled || !mounted) return;
-    _retryScheduled = true;
-    Future.delayed(const Duration(seconds: 5), () {
-      if (!mounted || !_hasError) return;
-      _retryScheduled = false;
-      _fetchSupplementLogs(forceRefresh: true);
+  Future<int?> _resolveUserId() async {
+    final user = await AuthService.instance.currentUser;
+    return user?.effectiveId;
+  }
+
+  Future<void> _reloadLocalOnly() async {
+    final userId = await _resolveUserId();
+    if (!mounted) return;
+    if (userId == null) {
+      setState(() {
+        _supplements.clear();
+        _isLoading = false;
+      });
+      return;
+    }
+
+    final items = await SupplementLogRepository.instance.getLogs(userId);
+    if (!mounted) return;
+    setState(() {
+      _supplements
+        ..clear()
+        ..addAll(items);
+      _isLoading = false;
     });
   }
 
-  Future<Map<String, String>> _jsonHeaders() async {
-    return AuthService.instance.jsonHeadersWithAuth();
-  }
+  Future<void> _loadLocalAndReconcile({bool forceRefresh = false}) async {
+    await _reloadLocalOnly();
 
-  String? _formatTimeForApi(TimeOfDay? value) {
-    if (value == null) return null;
-    final hh = value.hour.toString().padLeft(2, '0');
-    final mm = value.minute.toString().padLeft(2, '0');
-    return '$hh:$mm';
-  }
+    final userId = await _resolveUserId();
+    if (userId == null) return;
 
-  String? _normalizeImageForLog(String? imageUrl) {
-    if (imageUrl == null || imageUrl.trim().isEmpty) return null;
-    final raw = imageUrl.trim();
-    if (raw.length <= 255) return raw;
-    final uri = Uri.tryParse(raw);
-    final segments = uri?.pathSegments ?? const <String>[];
-    if (segments.isNotEmpty) {
-      final filename = segments.last;
-      if (filename.length <= 255) return filename;
-    }
-    return raw.substring(raw.length - 255);
-  }
-
-  Future<void> _fetchSupplementLogs({bool forceRefresh = false}) async {
     if (forceRefresh) {
-      ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/supplement-logs');
-    }
-
-    if (mounted) {
-      setState(() {
-        _isLoading = _supplements.isEmpty;
-        _hasError = false;
-        _retryScheduled = false;
-      });
+      await SyncService.instance.syncAll(includeCatalog: false);
     }
 
     try {
-      final cacheKey = '${ApiConfig.apiBaseUrl}/supplement-logs';
-      final data = await ApiCacheManager.instance.getOrFetch(cacheKey, () async {
-        final response = await http.get(
-          Uri.parse(cacheKey),
-          headers: await _jsonHeaders(),
-        );
-        if (response.statusCode == 200) {
-          final json = jsonDecode(response.body);
-          return json['data'] as List<dynamic>;
-        }
-        throw Exception('Gagal memuat log suplemen');
-      });
+      final token = await AuthService.instance.token;
+      if (token == null || token.isEmpty) return;
 
-      if (!mounted) return;
-      setState(() {
-        _supplements
-          ..clear()
-          ..addAll((data as List<dynamic>).map((e) => Supplement.fromLogJson(
-                e as Map<String, dynamic>,
-                baseUrl: ApiConfig.baseUrl,
-              )));
-        _isLoading = false;
-        _hasError = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _hasError = true;
-      });
-      _scheduleAutoRetry();
-    }
-  }
+      final response = await http
+          .get(
+            Uri.parse('${ApiConfig.apiBaseUrl}/supplement-logs'),
+            headers: await AuthService.instance.jsonHeadersWithAuth(),
+          )
+          .timeout(const Duration(seconds: 10));
 
-  Future<Supplement?> _addSupplementLog(Supplement supplement) async {
-    try {
-      final response = await http.post(
-        Uri.parse('${ApiConfig.apiBaseUrl}/supplement-logs'),
-        headers: await _jsonHeaders(),
-        body: jsonEncode({
-          'supplement_id': int.tryParse(supplement.id),
-          'nama_suplemen': supplement.name,
-          'komposisi': supplement.composition,
-          'kemasan': supplement.packaging,
-          'aturan_pakai': supplement.rules,
-          'gambar': _normalizeImageForLog(supplement.imageUrl),
-          'source': supplement.source,
-          'reminder_time': _formatTimeForApi(supplement.reminderTime),
-          'is_taken': supplement.isTaken,
-        }),
-      );
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>) {
-          ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/supplement-logs');
-          final data = decoded['data'] as Map<String, dynamic>;
-          return Supplement.fromLogJson(data, baseUrl: ApiConfig.baseUrl);
-        }
-        ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/supplement-logs');
-        await _fetchSupplementLogs();
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  Future<Supplement?> _updateSupplementLog(Supplement supplement) async {
-    if (supplement.logId == null || supplement.logId!.isEmpty) return null;
-    try {
-      final response = await http.put(
-        Uri.parse('${ApiConfig.apiBaseUrl}/supplement-logs/${supplement.logId}'),
-        headers: await _jsonHeaders(),
-        body: jsonEncode({
-          'supplement_id': int.tryParse(supplement.id),
-          'nama_suplemen': supplement.name,
-          'komposisi': supplement.composition,
-          'kemasan': supplement.packaging,
-          'aturan_pakai': supplement.rules,
-          'gambar': supplement.imageUrl,
-          'source': supplement.source,
-          'reminder_time': _formatTimeForApi(supplement.reminderTime),
-          'is_taken': supplement.isTaken,
-        }),
-      );
       if (response.statusCode == 200) {
-        ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/supplement-logs');
-        final data = jsonDecode(response.body)['data'];
-        return Supplement.fromLogJson(
-          data as Map<String, dynamic>,
-          baseUrl: ApiConfig.baseUrl,
-        );
-      }
-    } catch (_) {}
-    return null;
-  }
+        final activeId = (await AuthService.instance.currentUser)?.effectiveId;
+        if (activeId != userId) return;
 
-  Future<bool> _deleteSupplementLog(Supplement supplement) async {
-    if (supplement.logId == null || supplement.logId!.isEmpty) return false;
-    try {
-      final response = await http.delete(
-        Uri.parse('${ApiConfig.apiBaseUrl}/supplement-logs/${supplement.logId}'),
-        headers: await _jsonHeaders(),
-      );
-      if (response.statusCode == 200) {
-        ApiCacheManager.instance.invalidate('${ApiConfig.apiBaseUrl}/supplement-logs');
-        return true;
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final data = (json['data'] as List<dynamic>?) ?? const <dynamic>[];
+        await SupplementLogRepository.instance.upsertServerLogs(userId, data);
+        ConnectivityService.instance.reportSuccess();
       }
-      return false;
-    } catch (_) {
-      return false;
+    } catch (e) {
+      if (ConnectivityService.isNetworkOrServerError(e)) {
+        unawaited(ConnectivityService.instance.reportFailure());
+      }
     }
   }
+
+  Future<void> refresh({bool forceRefresh = false}) =>
+      _loadLocalAndReconcile(forceRefresh: forceRefresh);
 
   Future<void> _updateSupplementAt(int index, Supplement next) async {
-    final updated = await _updateSupplementLog(next);
-    if (updated == null || !mounted) return;
-    setState(() {
-      _supplements[index] = updated;
-    });
+    final userId = await _resolveUserId();
+    if (userId == null) return;
+
+    await SupplementLogRepository.instance.updateLog(
+      userId: userId,
+      supplement: next,
+    );
+    await _reloadLocalOnly();
+    unawaited(SyncService.instance.triggerSync());
   }
 
   Future<void> _handleAddSupplement() async {
     if (_supplements.length >= widget.maxItems) {
-      CustomToast.show(context, 'Maksimal ${widget.maxItems} suplemen. Hapus salah satu dulu.', isError: true);
+      CustomToast.show(
+        context,
+        'Maksimal ${widget.maxItems} suplemen. Hapus salah satu dulu.',
+        isError: true,
+      );
       return;
     }
     final result = await Navigator.push(
@@ -224,18 +148,23 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
       MaterialPageRoute(builder: (context) => const AddSupplementPage()),
     );
     if (result != null && result is Supplement) {
-      final beforeCount = _supplements.length;
-      final saved = await _addSupplementLog(result);
-      if (saved != null && mounted) {
-        setState(() {
-          _supplements.add(saved);
-        });
-      } else if (mounted) {
-        await _fetchSupplementLogs();
-        if (!mounted) return;
-        final insertedAfterRefresh = _supplements.length > beforeCount;
-        if (!insertedAfterRefresh) {
-          CustomToast.show(context, 'Gagal menambahkan suplemen. Coba lagi.', isError: true);
+      final userId = await _resolveUserId();
+      if (userId == null) return;
+
+      try {
+        await SupplementLogRepository.instance.addLog(
+          userId: userId,
+          supplement: result,
+        );
+        await _reloadLocalOnly();
+        unawaited(SyncService.instance.triggerSync());
+      } catch (_) {
+        if (mounted) {
+          CustomToast.show(
+            context,
+            'Gagal menambahkan suplemen. Coba lagi.',
+            isError: true,
+          );
         }
       }
     }
@@ -247,7 +176,7 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildSectionHeader('Suplemen Saya', _handleAddSupplement),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
         _buildSupplementList(),
       ],
     );
@@ -256,38 +185,63 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
   Widget _buildSectionHeader(String title, VoidCallback onAction) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final cardColor = isDark ? darkSurface : lightSurface;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+    final takenCount = _supplements.where((s) => s.isTaken).length;
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-            letterSpacing: -0.3,
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: textPrimary,
+                letterSpacing: -0.3,
+              ),
+            ),
+            if (_supplements.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Text(
+                '$takenCount/${_supplements.length} diminum',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: textSecondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ],
         ),
-        GestureDetector(
+        InkWell(
           onTap: onAction,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: cardColor,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
+          borderRadius: BorderRadius.circular(10),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.add_rounded,
+                  color: AppPalette.rose,
+                  size: 18,
+                ),
+                SizedBox(width: 2),
+                Text(
+                  'Tambah',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppPalette.rose,
+                  ),
                 ),
               ],
-            ),
-            child: const Icon(
-              Icons.add_rounded,
-              color: Color(0xFF8B5CF6),
-              size: 20,
             ),
           ),
         ),
@@ -300,128 +254,206 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
     final cardColor = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : lightBorder;
-    if (_isLoading) {
-      return _buildSupplementSkeleton(isDark: isDark, cardColor: cardColor, border: border);
-    }
-    if (_hasError) {
-      return _buildErrorState('Gagal memuat log suplemen', () => refresh(forceRefresh: true));
+    final border = isDark ? const Color(0xFF2E2A36) : const Color(0xFFEAE6F0);
+
+    if (_isLoading && _supplements.isEmpty) {
+      return _buildSupplementSkeleton(
+        isDark: isDark,
+        cardColor: cardColor,
+        border: border,
+      );
     }
 
     if (_supplements.isEmpty) {
-      return _buildEmptyState(Icons.medication_outlined, 'Belum ada suplemen');
+      return _buildEmptyState(
+        Icons.medication_outlined,
+        'Belum ada suplemen yang dicatat',
+      );
     }
 
     return Container(
-      height: 200,
       decoration: BoxDecoration(
         color: cardColor,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: border),
       ),
+      clipBehavior: Clip.antiAlias,
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
         itemCount: _supplements.length,
-        separatorBuilder: (context, index) => const SizedBox(height: 8),
+        separatorBuilder: (_, _) => Divider(
+          height: 1,
+          thickness: 1,
+          indent: 70,
+          endIndent: 16,
+          color: border,
+        ),
         itemBuilder: (context, index) {
           final supplement = _supplements[index];
-          return GestureDetector(
-            onTap: () => _showItemOptionsSheet(index),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: border),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF5F3FF),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.12)),
+
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _showItemOptionsSheet(index),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 13,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF7C3AED)
+                            .withValues(alpha: isDark ? 0.16 : 0.08),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: _buildSupplementImage(supplement),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: _buildSupplementImage(supplement),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          supplement.name,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                            color: textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          supplement.isTaken ? 'Sudah diminum' : 'Belum diminum',
-                          style: TextStyle(
-                            color: supplement.isTaken ? const Color(0xFF22C55E) : textSecondary,
-                            fontSize: 12,
-                            fontWeight: supplement.isTaken ? FontWeight.w600 : FontWeight.normal,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (supplement.reminderTime != null)
-                    GestureDetector(
-                      onTap: () => _showTimePickerSheet(index),
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.alarm_rounded, size: 14, color: textSecondary),
-                            const SizedBox(width: 4),
-                            Text(
-                              supplement.reminderTime!.format(context),
-                              style: TextStyle(
-                                color: textSecondary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            height: 20,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                supplement.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14.5,
+                                  height: 1.2,
+                                  color: textPrimary,
+                                  letterSpacing: -0.1,
+                                ),
                               ),
                             ),
-                          ],
+                          ),
+                          const SizedBox(height: 2),
+                          SizedBox(
+                            height: 18,
+                            child: Row(
+                              children: [
+                                Text(
+                                  supplement.isTaken
+                                      ? 'Sudah diminum'
+                                      : 'Belum diminum',
+                                  style: TextStyle(
+                                    color: supplement.isTaken
+                                        ? const Color(0xFF239A63)
+                                        : textSecondary,
+                                    fontSize: 12.5,
+                                    height: 1.2,
+                                    fontWeight: supplement.isTaken
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                                if (supplement.reminderTime != null) ...[
+                                  Text(
+                                    '  ·  ',
+                                    style: TextStyle(
+                                      color: textSecondary,
+                                      fontSize: 12.5,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () => _showTimePickerSheet(index),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.schedule_rounded,
+                                          size: 13,
+                                          color: textSecondary,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          supplement.reminderTime!
+                                              .format(context),
+                                          style: TextStyle(
+                                            color: textSecondary,
+                                            fontSize: 12.5,
+                                            height: 1.2,
+                                            fontWeight: FontWeight.w500,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                SyncStatusInlineLabel(
+                                  status: supplement.syncStatus,
+                                  textSecondary: textSecondary,
+                                  fontSize: 12.0,
+                                  onRetry: supplement.localId == null
+                                      ? null
+                                      : () {
+                                          SyncService.instance.retryLogItem(
+                                            table: 'supplement_logs_local',
+                                            localId: supplement.localId!,
+                                          );
+                                        },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    GestureDetector(
+                      onTap: () {
+                        _updateSupplementAt(
+                          index,
+                          supplement.copyWith(isTaken: !supplement.isTaken),
+                        );
+                      },
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: supplement.isTaken
+                                ? const Color(0xFF239A63)
+                                : Colors.transparent,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: supplement.isTaken
+                                  ? const Color(0xFF239A63)
+                                  : textSecondary.withValues(alpha: 0.45),
+                              width: 1.6,
+                            ),
+                          ),
+                          child: supplement.isTaken
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  color: Colors.white,
+                                  size: 16,
+                                )
+                              : null,
                         ),
                       ),
                     ),
-                  GestureDetector(
-                    onTap: () {
-                      _updateSupplementAt(
-                        index,
-                        supplement.copyWith(isTaken: !supplement.isTaken),
-                      );
-                    },
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: supplement.isTaken
-                            ? const Color(0xFF22C55E).withValues(alpha: 0.1)
-                            : (isDark ? darkBorder : lightBackground),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: supplement.isTaken ? const Color(0xFF22C55E) : border,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.check_rounded,
-                        color: supplement.isTaken ? const Color(0xFF22C55E) : textSecondary,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           );
@@ -435,8 +467,13 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
     required Color cardColor,
     required Color border,
   }) {
-    final shimmerBase = isDark ? const Color(0xFF2A2A2A) : const Color(0xFFEEEEEE);
-    final shimmerHighlight = isDark ? const Color(0xFF3A3A3A) : const Color(0xFFFFFFFF);
+    final shimmerBase =
+        isDark ? const Color(0xFF2A2A2A) : const Color(0xFFEEEEEE);
+    final shimmerHighlight =
+        isDark ? const Color(0xFF3A3A3A) : const Color(0xFFFFFFFF);
+    final blockColor =
+        isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE5E5EA);
+
     return Skeletonizer(
       enabled: true,
       effect: ShimmerEffect(
@@ -445,65 +482,66 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
         duration: const Duration(milliseconds: 1200),
       ),
       child: Container(
-        height: 200,
         decoration: BoxDecoration(
           color: cardColor,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(color: border),
         ),
         child: ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
           itemCount: 3,
-          separatorBuilder: (_, __) => const SizedBox(height: 8),
-          itemBuilder: (_, __) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: cardColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: border),
-            ),
+          separatorBuilder: (_, _) => Divider(
+            height: 1,
+            thickness: 1,
+            indent: 70,
+            endIndent: 16,
+            color: border,
+          ),
+          itemBuilder: (_, _) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE8E4FF),
-                    borderRadius: BorderRadius.circular(12),
+                    color: blockColor,
+                    borderRadius: BorderRadius.circular(11),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Container(
                         height: 14,
-                        width: double.infinity,
+                        width: 120,
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0),
+                          color: blockColor,
                           borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                       const SizedBox(height: 6),
                       Container(
                         height: 11,
-                        width: 90,
+                        width: 84,
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0),
+                          color: blockColor,
                           borderRadius: BorderRadius.circular(6),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
                 Container(
-                  width: 32,
-                  height: 32,
+                  width: 26,
+                  height: 26,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0),
-                    borderRadius: BorderRadius.circular(8),
+                    color: blockColor,
+                    shape: BoxShape.circle,
                   ),
                 ),
               ],
@@ -516,12 +554,12 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
 
   void _showTimePickerSheet(int index) {
     final supplement = _supplements[index];
-    TimeOfDay selectedTime = supplement.reminderTime ?? TimeOfDay.now();
+    final TimeOfDay selectedTime = supplement.reminderTime ?? TimeOfDay.now();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? darkSurface : lightSurface;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
-    const kPrimary = Color(0xFF7C3AED);
+    const kPrimary = AppPalette.rose;
 
     showModalBottomSheet<void>(
       context: context,
@@ -533,8 +571,10 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
       builder: (ctx) {
         int tempHour = selectedTime.hour;
         int tempMinute = selectedTime.minute;
-        final hourController = FixedExtentScrollController(initialItem: tempHour);
-        final minuteController = FixedExtentScrollController(initialItem: tempMinute);
+        final hourController =
+            FixedExtentScrollController(initialItem: tempHour);
+        final minuteController =
+            FixedExtentScrollController(initialItem: tempMinute);
 
         return StatefulBuilder(
           builder: (ctx, setModalState) {
@@ -542,7 +582,6 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Handle bar
                   const SizedBox(height: 12),
                   Container(
                     width: 40,
@@ -552,9 +591,11 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  // Header row
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -563,7 +604,9 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                           child: Text(
                             'Batal',
                             style: TextStyle(
-                              color: isDark ? darkTextSecondary : Colors.grey.shade500,
+                              color: isDark
+                                  ? darkTextSecondary
+                                  : Colors.grey.shade500,
                               fontWeight: FontWeight.w600,
                               fontSize: 15,
                             ),
@@ -580,18 +623,22 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                         TextButton(
                           onPressed: () async {
                             Navigator.pop(ctx);
-                            await FcmNotificationService.instance.checkAndPromptPermission(context);
+                            await SupplementReminderService.instance
+                                .checkAndPromptPermission(context);
                             _updateSupplementAt(
                               index,
                               supplement.copyWith(
-                                reminderTime: TimeOfDay(hour: tempHour, minute: tempMinute),
+                                reminderTime: TimeOfDay(
+                                  hour: tempHour,
+                                  minute: tempMinute,
+                                ),
                               ),
                             );
                           },
                           child: const Text(
                             'Simpan',
                             style: TextStyle(
-                              color: Color(0xFF7C3AED),
+                              color: AppPalette.rose,
                               fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
@@ -602,7 +649,6 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                   ),
                   Divider(height: 1, color: border),
                   const SizedBox(height: 8),
-                  // Wheel picker with highlight strip
                   SizedBox(
                     height: 180,
                     child: Stack(
@@ -614,7 +660,9 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                           child: Container(
                             height: 48,
                             decoration: BoxDecoration(
-                              color: kPrimary.withValues(alpha: isDark ? 0.18 : 0.08),
+                              color: kPrimary.withValues(
+                                alpha: isDark ? 0.18 : 0.08,
+                              ),
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
@@ -630,22 +678,29 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                                 perspective: 0.004,
                                 diameterRatio: 1.4,
                                 physics: const FixedExtentScrollPhysics(),
-                                onSelectedItemChanged: (v) => setModalState(() => tempHour = v),
+                                onSelectedItemChanged: (v) =>
+                                    setModalState(() => tempHour = v),
                                 childDelegate: ListWheelChildBuilderDelegate(
                                   childCount: 24,
                                   builder: (ctx, i) {
                                     final isSelected = tempHour == i;
                                     return Center(
                                       child: AnimatedDefaultTextStyle(
-                                        duration: const Duration(milliseconds: 180),
+                                        duration:
+                                            const Duration(milliseconds: 180),
                                         style: TextStyle(
                                           fontSize: isSelected ? 30 : 22,
-                                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w400,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w800
+                                              : FontWeight.w400,
                                           color: isSelected
                                               ? kPrimary
-                                              : (isDark ? darkTextSecondary : Colors.grey.shade400),
+                                              : (isDark
+                                                  ? darkTextSecondary
+                                                  : Colors.grey.shade400),
                                         ),
-                                        child: Text(i.toString().padLeft(2, '0')),
+                                        child:
+                                            Text(i.toString().padLeft(2, '0')),
                                       ),
                                     );
                                   },
@@ -668,22 +723,29 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
                                 perspective: 0.004,
                                 diameterRatio: 1.4,
                                 physics: const FixedExtentScrollPhysics(),
-                                onSelectedItemChanged: (v) => setModalState(() => tempMinute = v),
+                                onSelectedItemChanged: (v) =>
+                                    setModalState(() => tempMinute = v),
                                 childDelegate: ListWheelChildBuilderDelegate(
                                   childCount: 60,
                                   builder: (ctx, i) {
                                     final isSelected = tempMinute == i;
                                     return Center(
                                       child: AnimatedDefaultTextStyle(
-                                        duration: const Duration(milliseconds: 180),
+                                        duration:
+                                            const Duration(milliseconds: 180),
                                         style: TextStyle(
                                           fontSize: isSelected ? 30 : 22,
-                                          fontWeight: isSelected ? FontWeight.w800 : FontWeight.w400,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w800
+                                              : FontWeight.w400,
                                           color: isSelected
                                               ? kPrimary
-                                              : (isDark ? darkTextSecondary : Colors.grey.shade400),
+                                              : (isDark
+                                                  ? darkTextSecondary
+                                                  : Colors.grey.shade400),
                                         ),
-                                        child: Text(i.toString().padLeft(2, '0')),
+                                        child:
+                                            Text(i.toString().padLeft(2, '0')),
                                       ),
                                     );
                                   },
@@ -706,104 +768,104 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
   }
 
   void _showItemOptionsSheet(int index) {
-    showGeneralDialog(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = isDark ? darkSurface : lightSurface;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final border = isDark ? darkBorder : lightBorder;
+
+    showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Dismiss',
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 400),
-      pageBuilder: (context, anim1, anim2) {
-        return Align(
-          alignment: Alignment.bottomCenter,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(24, 0, 24, 40),
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
-              decoration: BoxDecoration(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? darkSurface
-                    : Colors.white,
-                borderRadius: BorderRadius.circular(32),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
+      backgroundColor: surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: border,
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  _supplements[index].name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: textPrimary,
+                    letterSpacing: -0.3,
                   ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Opsi Suplemen',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? darkTextPrimary
-                          : const Color(0xFF1F1235),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
+                ),
+                const SizedBox(height: 18),
+                if (_supplements[index].syncStatus == SyncStatus.failed &&
+                    _supplements[index].localId != null) ...[
                   _buildBottomSheetOption(
-                    icon: Icons.edit_rounded,
-                    title: 'Edit',
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? darkTextPrimary
-                        : const Color(0xFF1F1235),
-                    onTap: () async {
-                      Navigator.pop(context);
-                      final result = await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => SupplementDetailPage(supplement: _supplements[index]),
+                    icon: Icons.refresh_rounded,
+                    title: 'Coba Sinkronkan Ulang',
+                    color: AppPalette.rose,
+                    onTap: () {
+                      final localId = _supplements[index].localId!;
+                      Navigator.pop(sheetCtx);
+                      unawaited(
+                        SyncService.instance.retryLogItem(
+                          table: 'supplement_logs_local',
+                          localId: localId,
                         ),
                       );
-                      if (result != null && result is Supplement) {
-                        _updateSupplementAt(index, result);
-                      }
                     },
                   ),
-                  const SizedBox(height: 12),
-                  _buildBottomSheetOption(
-                    icon: Icons.delete_outline_rounded,
-                    title: 'Hapus',
-                    color: Colors.red,
-                    onTap: () async {
-                      Navigator.pop(context);
-                      final deleted = await _deleteSupplementLog(_supplements[index]);
-                      if (deleted && mounted) {
-                        setState(() {
-                          _supplements.removeAt(index);
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                 ],
-              ),
+                _buildBottomSheetOption(
+                  icon: Icons.edit_rounded,
+                  title: 'Detail & Pengingat',
+                  color: textPrimary,
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    final result = await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => SupplementDetailPage(
+                          supplement: _supplements[index],
+                        ),
+                      ),
+                    );
+                    if (result != null && result is Supplement) {
+                      _updateSupplementAt(index, result);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                _buildBottomSheetOption(
+                  icon: Icons.delete_outline_rounded,
+                  title: 'Hapus',
+                  color: Colors.red,
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    final userId = await _resolveUserId();
+                    if (userId == null) return;
+                    final target = _supplements[index];
+                    final deleted = await SupplementLogRepository.instance
+                        .deleteLog(userId: userId, supplement: target);
+                    if (deleted) {
+                      await _reloadLocalOnly();
+                      unawaited(SyncService.instance.triggerSync());
+                    }
+                  },
+                ),
+              ],
             ),
           ),
-        );
-      },
-      transitionBuilder: (context, anim1, anim2, child) {
-        return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0, 1),
-            end: Offset.zero,
-          ).animate(CurvedAnimation(parent: anim1, curve: Curves.easeOutCubic)),
-          child: FadeTransition(opacity: anim1, child: child),
         );
       },
     );
@@ -821,7 +883,7 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.05),
+          color: color.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
@@ -831,7 +893,7 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
             Text(
               title,
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: color,
               ),
@@ -842,75 +904,59 @@ class DietSupplementListSectionState extends State<DietSupplementListSection> {
     );
   }
 
-  Widget _buildErrorState(String message, VoidCallback onRetry) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: isDark ? darkSurface : lightSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? darkBorder : lightBorder),
-      ),
-      child: Column(
-        children: [
-          Icon(Icons.cloud_off_rounded, size: 40, color: Colors.grey.shade400),
-          const SizedBox(height: 10),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade500, fontWeight: FontWeight.w500),
+  Widget _buildSupplementImage(Supplement supplement) {
+    final imageUrl = supplement.imageUrl;
+    if (imageUrl != null && imageUrl.isNotEmpty) {
+      return CachedNetworkImage(
+        imageUrl: imageUrl,
+        fit: BoxFit.cover,
+        placeholder: (context, url) => const Center(
+          child: Icon(
+            Icons.medication_rounded,
+            color: Color(0xFF8B5CF6),
+            size: 20,
           ),
-          const SizedBox(height: 12),
-          TextButton(onPressed: onRetry, child: const Text('Coba lagi')),
-        ],
-      ),
+        ),
+        errorWidget: (context, url, error) => const Icon(
+          Icons.medication_rounded,
+          color: Color(0xFF8B5CF6),
+          size: 22,
+        ),
+      );
+    }
+    return const Icon(
+      Icons.medication_rounded,
+      color: Color(0xFF8B5CF6),
+      size: 22,
     );
   }
 
   Widget _buildEmptyState(IconData icon, String message) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final border = isDark ? const Color(0xFF2E2A36) : const Color(0xFFEAE6F0);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 36),
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 20),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: isDark ? darkSurface : lightSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? darkBorder : lightBorder),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: border),
       ),
       child: Column(
         children: [
-          Icon(icon, size: 44, color: Colors.grey.shade300),
-          const SizedBox(height: 12),
+          Icon(icon, size: 30, color: Colors.grey.shade400),
+          const SizedBox(height: 10),
           Text(
             message,
-            style: TextStyle(color: Colors.grey.shade400, fontWeight: FontWeight.w500),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: isDark ? darkTextSecondary : lightTextSecondary,
+              fontWeight: FontWeight.w500,
+              fontSize: 13,
+            ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildSupplementImage(Supplement supplement) {
-    final imageUrl = supplement.imageUrl;
-    if (imageUrl == null || imageUrl.isEmpty) {
-      return const Icon(Icons.medication_outlined, color: Color(0xFF8B5CF6), size: 22);
-    }
-
-    return CachedNetworkImage(
-      imageUrl: imageUrl,
-      fit: BoxFit.cover,
-      placeholder: (context, url) => Container(
-        color: const Color(0xFFF5F3FF),
-        alignment: Alignment.center,
-        child: const SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF8B5CF6)),
-        ),
-      ),
-      errorWidget: (context, url, error) =>
-          const Icon(Icons.medication_outlined, color: Color(0xFF8B5CF6), size: 22),
     );
   }
 }

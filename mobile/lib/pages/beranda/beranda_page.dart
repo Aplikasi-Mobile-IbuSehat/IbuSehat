@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:mobile/pages/beranda/welcome_dialog.dart';
 import 'package:mobile/providers/sleep_provider.dart';
 import 'package:mobile/providers/progress_provider.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/streak_service.dart';
 import 'package:mobile/models/streak_models.dart';
 import 'package:provider/provider.dart';
@@ -44,7 +45,13 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     _scrollController = widget.scrollController ?? ScrollController();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
-    
+    ConnectivityService.instance.addReconnectListener(_refreshAll);
+
+    final cachedStreak = ApiCacheManager.instance.getCachedSync('streak_data');
+    if (cachedStreak is StreakData) {
+      _streakData = cachedStreak;
+    }
+
     _fetchStreakData();
     _fetchSleepData();
     _fetchProgressData();
@@ -119,8 +126,11 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     });
     
     try {
-      final data = await StreakService().getStreakData();
-      if (mounted) {
+      final data = await ApiCacheManager.instance.getOrFetch(
+        'streak_data',
+        () => StreakService().getStreakData(),
+      );
+      if (mounted && data is StreakData) {
         setState(() {
           _streakData = data;
           _isLoadingStreak = false;
@@ -149,6 +159,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    ConnectivityService.instance.removeReconnectListener(_refreshAll);
     _scrollController.removeListener(_onScroll);
     WidgetsBinding.instance.removeObserver(this);
     if (widget.scrollController == null) {
@@ -178,6 +189,7 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
     final navbarInset = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: CustomScrollView(
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(
@@ -186,7 +198,8 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
         slivers: [
           SliverAppBar(
             pinned: true,
-            backgroundColor: isDark ? darkBackground : lightBackground,
+            backgroundColor:
+                _isScrolled ? AppPalette.pageTopColor(isDark) : Colors.transparent,
             surfaceTintColor: Colors.transparent,
             elevation: _isScrolled ? 1 : 0,
             scrolledUnderElevation: 0,

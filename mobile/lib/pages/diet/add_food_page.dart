@@ -1,12 +1,11 @@
-import 'dart:convert';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:mobile/config/api_config.dart';
 import 'package:mobile/models/food.dart';
 import 'package:mobile/pages/diet/food_detail_page.dart';
-import 'package:mobile/services/api_cache_manager.dart';
+import 'package:mobile/repositories/catalog_repository.dart';
 import 'package:mobile/theme/app_colors.dart';
+import 'package:skeletonizer/skeletonizer.dart';
 
 class AddFoodPage extends StatefulWidget {
   const AddFoodPage({super.key});
@@ -15,79 +14,218 @@ class AddFoodPage extends StatefulWidget {
   State<AddFoodPage> createState() => _AddFoodPageState();
 }
 
-class _AddFoodPageState extends State<AddFoodPage> with AutomaticKeepAliveClientMixin {
+class _AddFoodPageState extends State<AddFoodPage>
+    with AutomaticKeepAliveClientMixin {
+  static const int _pageSize = CatalogRepository.defaultBrowseBatchSize;
+  static const double _rowHeight = 64.0;
+
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  final ScrollController _listScrollController = ScrollController();
   Timer? _debounce;
+  Timer? _syncDelayTimer;
 
   List<Food> _foods = [];
-  bool _isLoading = false;
-  String? _error;
+  bool _isSearching = false;
+  bool _isLoadingMore = false;
+  bool _hasMore = false;
+  bool _hasQuery = false;
+  bool _catalogReady = false;
+  bool _checkingCatalog = true;
+  int _loadToken = 0;
+  int _lastSeenRevision =
+      CatalogRepository.instance.stateNotifier.value.dataRevision;
 
   @override
   bool get wantKeepAlive => true;
 
-@override
-void dispose() {
-  _debounce?.cancel();
-  _searchController.dispose();
-  _focusNode.dispose();
-  super.dispose();
-}
+  @override
+  void initState() {
+    super.initState();
+    _listScrollController.addListener(_onListScroll);
+    CatalogRepository.instance.stateNotifier.addListener(_onCatalogStateChanged);
 
-  Future<void> _fetchFoods({String? search}) async {
-    setState(() { _isLoading = true; _error = null; });
-
-    try {
-      final params = <String, String>{'match_mode': 'contains'};
-      if (search != null && search.isNotEmpty) params['search'] = search;
-
-      final uri = Uri.parse('${ApiConfig.apiBaseUrl}/foods').replace(queryParameters: params);
-      
-      final cacheKey = uri.toString();
-      final data = await ApiCacheManager.instance.getOrFetch(cacheKey, () async {
-        final response = await http.get(uri);
-        if (response.statusCode == 200) {
-          final json = jsonDecode(response.body);
-          return json['data'] as List<dynamic>;
-        }
-        throw Exception('Gagal memuat data');
-      });
-
-      if (mounted) {
-        setState(() { 
-          _foods = (data as List<dynamic>).map((e) => Food.fromJson(e)).toList(); 
-          _isLoading = false; 
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() { _isLoading = false; _error = 'Tidak dapat terhubung ke internet: $e'; });
+    final cached = CatalogRepository.instance.peekInitialFoodsSync();
+    if (cached != null && cached.isNotEmpty) {
+      _foods = List<Food>.of(cached);
+      _catalogReady = true;
+      _checkingCatalog = false;
+      _hasMore = cached.length >= _pageSize;
+      _scheduleDeferredSync();
+    } else {
+      _initCatalogCheck();
     }
   }
 
-void _onSearchChanged(String query) {
-  setState(() {}); // refresh suffix icon
-
-  if (query.trim().isEmpty) {
+  @override
+  void dispose() {
+    CatalogRepository.instance.stateNotifier
+        .removeListener(_onCatalogStateChanged);
+    _listScrollController.removeListener(_onListScroll);
+    _listScrollController.dispose();
     _debounce?.cancel();
-
-    setState(() {
-      _foods = [];
-      _error = null;
-      _isLoading = false;
-    });
-    return;
+    _syncDelayTimer?.cancel();
+    _searchController.dispose();
+    _focusNode.dispose();
+    super.dispose();
   }
 
-  _debounce?.cancel();
+  void _scheduleDeferredSync() {
+    _syncDelayTimer?.cancel();
+    _syncDelayTimer = Timer(const Duration(milliseconds: 380), () {
+      if (mounted) {
+        unawaited(CatalogRepository.instance.syncCatalogs());
+      }
+    });
+  }
 
-  _debounce = Timer(
-    const Duration(milliseconds: 300),
-    () => _fetchFoods(search: query),
-  );
-}
+  void _onListScroll() {
+    if (_isLoadingMore || !_hasMore || _isSearching) return;
+    if (!_listScrollController.hasClients) return;
+    final pos = _listScrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 380) {
+      unawaited(_loadMoreFoods());
+    }
+  }
+
+  Future<void> _initCatalogCheck() async {
+    final ready = await CatalogRepository.instance.isFoodCatalogAvailable();
+    if (!mounted) return;
+    setState(() {
+      _catalogReady = ready;
+      _checkingCatalog = false;
+    });
+    if (ready) {
+      await _loadLocalFoods(_searchController.text);
+      _scheduleDeferredSync();
+    } else {
+      unawaited(CatalogRepository.instance.syncCatalogs());
+    }
+  }
+
+  void _onCatalogStateChanged() {
+    final snap = CatalogRepository.instance.stateNotifier.value;
+    if (!mounted) return;
+    final becameReady = !_catalogReady && snap.foodsReady;
+    final revisionChanged = snap.dataRevision != _lastSeenRevision;
+    _lastSeenRevision = snap.dataRevision;
+
+    if (_catalogReady != snap.foodsReady || _checkingCatalog) {
+      setState(() {
+        _catalogReady = snap.foodsReady;
+        _checkingCatalog = false;
+      });
+    }
+    if (snap.foodsReady && (becameReady || revisionChanged || _foods.isEmpty)) {
+      unawaited(_loadLocalFoods(_searchController.text, showSpinner: false));
+    }
+  }
+
+  Future<void> _loadLocalFoods(
+    String? rawQuery, {
+    bool showSpinner = true,
+  }) async {
+    final trimmed = rawQuery?.trim() ?? '';
+    final token = ++_loadToken;
+    _isLoadingMore = false;
+
+    if (!_catalogReady) {
+      final ready = await CatalogRepository.instance.isFoodCatalogAvailable();
+      if (!mounted || token != _loadToken) return;
+      setState(() => _catalogReady = ready);
+      if (!ready) {
+        unawaited(CatalogRepository.instance.syncCatalogs());
+        return;
+      }
+    }
+
+    if (trimmed.isEmpty) {
+      final syncCached = CatalogRepository.instance.peekInitialFoodsSync();
+      if (syncCached != null && syncCached.isNotEmpty) {
+        if (!mounted || _searchController.text.trim().isNotEmpty) return;
+        setState(() {
+          _foods = List<Food>.of(syncCached);
+          _hasMore = syncCached.length >= _pageSize;
+          _isSearching = false;
+        });
+        return;
+      }
+    }
+
+    if (showSpinner && mounted && _foods.isEmpty) {
+      setState(() => _isSearching = true);
+    }
+
+    final results = trimmed.isEmpty
+        ? await CatalogRepository.instance.getAllFoods(
+            limit: _pageSize,
+            offset: 0,
+          )
+        : await CatalogRepository.instance.searchFoods(
+            trimmed,
+            limit: _pageSize,
+            offset: 0,
+          );
+    if (!mounted || token != _loadToken) return;
+    if (_searchController.text.trim() != trimmed) return;
+
+    setState(() {
+      _foods = List<Food>.of(results);
+      _hasMore = results.length >= _pageSize;
+      _isSearching = false;
+    });
+  }
+
+  Future<void> _loadMoreFoods() async {
+    if (_isLoadingMore || !_hasMore || !_catalogReady) return;
+    final trimmed = _searchController.text.trim();
+    final token = _loadToken;
+    final currentOffset = _foods.length;
+    _isLoadingMore = true;
+
+    try {
+      final nextBatch = trimmed.isEmpty
+          ? await CatalogRepository.instance.getAllFoods(
+              limit: _pageSize,
+              offset: currentOffset,
+            )
+          : await CatalogRepository.instance.searchFoods(
+              trimmed,
+              limit: _pageSize,
+              offset: currentOffset,
+            );
+      if (!mounted || token != _loadToken) return;
+      if (_searchController.text.trim() != trimmed) return;
+
+      setState(() {
+        _foods.addAll(nextBatch);
+        _hasMore = nextBatch.length >= _pageSize;
+      });
+    } finally {
+      _isLoadingMore = false;
+    }
+  }
+
+  void _onSearchChanged(String query) {
+    final hasText = query.trim().isNotEmpty;
+    if (_hasQuery != hasText) {
+      setState(() => _hasQuery = hasText);
+    }
+
+    _debounce?.cancel();
+    if (!hasText) {
+      unawaited(_loadLocalFoods(''));
+      return;
+    }
+
+    _debounce = Timer(
+      const Duration(milliseconds: 90),
+      () => _loadLocalFoods(query),
+    );
+  }
 
   Future<void> _openDetail(Food food) async {
+    _focusNode.unfocus();
     final result = await Navigator.push<Food>(
       context,
       MaterialPageRoute(builder: (context) => FoodDetailPage(food: food)),
@@ -97,204 +235,340 @@ void _onSearchChanged(String query) {
 
   @override
   Widget build(BuildContext context) {
-    super.build(context); // Wajib dipanggil untuk AutomaticKeepAliveClientMixin
+    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? darkBackground : lightBackground;
     final surface = isDark ? darkSurface : lightSurface;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: bg,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: textPrimary),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            size: 19,
+            color: textPrimary,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
           'Cari Makanan',
-          style: TextStyle(fontWeight: FontWeight.w600, color: textPrimary, fontSize: 17, letterSpacing: -0.3),
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: textPrimary,
+            fontSize: 17,
+            letterSpacing: -0.3,
+          ),
         ),
         centerTitle: true,
       ),
       body: Column(
         children: [
-          // ── Search Bar (properly aligned) ────────────────────────────────
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Container(
-              height: 44,
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  const SizedBox(width: 8),
-                  Icon(Icons.search, color: textSecondary, size: 18),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      focusNode: _focusNode,
-                      onChanged: _onSearchChanged,
-                      style: TextStyle(fontSize: 15, color: textPrimary, fontWeight: FontWeight.w400),
-                      decoration: InputDecoration(
-                        hintText: 'Cari nama makanan…',
-                        hintStyle: TextStyle(color: textSecondary, fontSize: 15, fontWeight: FontWeight.w400),
-                        border: InputBorder.none,
-                         enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        disabledBorder: InputBorder.none,
-                        errorBorder: InputBorder.none,
-                        focusedErrorBorder: InputBorder.none,
-                        filled: false,
-                        contentPadding: EdgeInsets.zero,
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  if (_searchController.text.isNotEmpty)
-                    GestureDetector(
-                      onTap: () { _searchController.clear(); _onSearchChanged(''); },
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Icon(Icons.cancel, color: textSecondary, size: 16),
-                      ),
-                    )
-                  else
-                    const SizedBox(width: 8),
-                ],
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: RepaintBoundary(
+              child: _FoodSearchInputBar(
+                controller: _searchController,
+                focusNode: _focusNode,
+                surface: surface,
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                onChanged: _onSearchChanged,
+                onSubmitted: _loadLocalFoods,
               ),
             ),
           ),
-
           const SizedBox(height: 12),
-          Expanded(child: _buildBody()),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBody() {
-    if (_searchController.text.trim().isEmpty) return _buildEmptyPrompt();
-    if (_isLoading) return _buildLoading();
-    if (_error != null) return _buildError();
-    if (_foods.isEmpty) return _buildNotFound();
-    return _buildList();
-  }
-
-  Widget _buildEmptyPrompt() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.search, size: 48, color: (Theme.of(context).brightness == Brightness.dark ? darkBorder : lightBorder)),
-          const SizedBox(height: 12),
-          Text('Ketik nama makanan untuk mencari',
-              style: TextStyle(color: Theme.of(context).brightness == Brightness.dark ? darkTextSecondary : lightTextSecondary, fontSize: 15)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLoading() {
-    return Center(
-      child: CircularProgressIndicator(
-        strokeWidth: 2.5,
-        valueColor: AlwaysStoppedAnimation<Color>(
-          Theme.of(context).brightness == Brightness.dark ? darkTextPrimary : lightTextPrimary,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildError() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.wifi_off_rounded, size: 48, color: Theme.of(context).brightness == Brightness.dark ? darkBorder : lightBorder),
-          const SizedBox(height: 12),
-          Text(_error!, style: TextStyle(color: Theme.of(context).brightness == Brightness.dark ? darkTextSecondary : lightTextSecondary, fontSize: 15)),
-          const SizedBox(height: 16),
-          GestureDetector(
-            onTap: () => _fetchFoods(search: _searchController.text),
-            child: const Text('Coba lagi',
-                style: TextStyle(color: Color(0xFFA855F7), fontSize: 15, fontWeight: FontWeight.w500)),
+          Expanded(
+            child: RepaintBoundary(
+              child: ValueListenableBuilder<CatalogStateSnapshot>(
+                valueListenable: CatalogRepository.instance.stateNotifier,
+                builder: (context, catalogSnap, _) {
+                  return _buildBody(
+                    isDark: isDark,
+                    surface: surface,
+                    textPrimary: textPrimary,
+                    textSecondary: textSecondary,
+                    catalogSnap: catalogSnap,
+                  );
+                },
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildNotFound() {
+  Widget _buildBody({
+    required bool isDark,
+    required Color surface,
+    required Color textPrimary,
+    required Color textSecondary,
+    required CatalogStateSnapshot catalogSnap,
+  }) {
+    final ready = _catalogReady || catalogSnap.foodsReady;
+
+    if (_checkingCatalog || (!ready && catalogSnap.isInitialDownloading)) {
+      return _buildLoadingSkeleton(
+        isDark,
+        surface,
+        textSecondary,
+        caption: 'Mengunduh katalog makanan untuk pertama kali...',
+      );
+    }
+
+    if (!ready) {
+      return _buildCatalogUnavailable(isDark, textPrimary, textSecondary);
+    }
+
+    if (_isSearching && _foods.isEmpty) {
+      return _buildLoadingSkeleton(isDark, surface, textSecondary);
+    }
+    if (_foods.isEmpty) return _buildNotFound(textSecondary);
+    return _buildList(isDark, surface, textPrimary, textSecondary);
+  }
+
+  Widget _buildCatalogUnavailable(
+    bool isDark,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
     return Center(
-      child: Text(
-        'Makanan tidak ditemukan',
-        style: TextStyle(
-          color: Theme.of(context).brightness == Brightness.dark ? darkTextSecondary : lightTextSecondary,
-          fontSize: 15,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.cloud_download_outlined,
+              size: 48,
+              color: isDark ? darkBorder : lightBorder,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Katalog Makanan Belum Tersedia',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Hubungkan perangkat ke internet terlebih dahulu untuk mengunduh katalog makanan pertama kali.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: textSecondary,
+                fontSize: 14,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 18),
+            TextButton(
+              onPressed: () => CatalogRepository.instance.syncCatalogs(),
+              child: const Text(
+                'Unduh Katalog',
+                style: TextStyle(
+                  color: AppPalette.rose,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildList() {
+  Widget _buildLoadingSkeleton(
+    bool isDark,
+    Color surface,
+    Color textSecondary, {
+    String? caption,
+  }) {
+    final shimmerBase =
+        isDark ? const Color(0xFF2A2A2A) : const Color(0xFFEEEEEE);
+    final shimmerHighlight =
+        isDark ? const Color(0xFF3A3A3A) : const Color(0xFFFFFFFF);
+    final blockColor =
+        isDark ? const Color(0xFF2C2C2C) : const Color(0xFFE0E0E0);
+
+    return Column(
+      children: [
+        if (caption != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+            child: Text(
+              caption,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: textSecondary, fontSize: 13),
+            ),
+          ),
+        Expanded(
+          child: Skeletonizer(
+            enabled: true,
+            effect: ShimmerEffect(
+              baseColor: shimmerBase,
+              highlightColor: shimmerHighlight,
+              duration: const Duration(milliseconds: 1200),
+            ),
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: 6,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (_, _) => Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 14,
+                            width: 160,
+                            decoration: BoxDecoration(
+                              color: blockColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            height: 12,
+                            width: 100,
+                            decoration: BoxDecoration(
+                              color: blockColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: blockColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNotFound(Color textSecondary) {
+    return Center(
+      child: Text(
+        _hasQuery ? 'Makanan tidak ditemukan' : 'Memuat daftar makanan...',
+        style: TextStyle(color: textSecondary, fontSize: 15),
+      ),
+    );
+  }
+
+  Widget _buildList(
+    bool isDark,
+    Color surface,
+    Color textPrimary,
+    Color textSecondary,
+  ) {
+    final dividerColor = isDark ? darkBorder : AppPalette.cardBorder;
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
+
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      controller: _listScrollController,
+      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomSafe + 24),
       itemCount: _foods.length,
+      itemExtent: _rowHeight,
+      cacheExtent: 384.0,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       physics: const BouncingScrollPhysics(),
       itemBuilder: (context, index) {
         final food = _foods[index];
         final isLast = index == _foods.length - 1;
         return GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () => _openDetail(food),
           child: Container(
             decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.dark ? darkSurface : lightSurface,
+              color: surface,
               borderRadius: BorderRadius.vertical(
                 top: index == 0 ? const Radius.circular(12) : Radius.zero,
                 bottom: isLast ? const Radius.circular(12) : Radius.zero,
               ),
             ),
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Auto-scroll marquee for long names
-                            _MarqueeText(
-                              text: food.name,
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Theme.of(context).brightness == Brightness.dark ? darkTextPrimary : lightTextPrimary),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${food.weight.toStringAsFixed(0)} g  ·  ${food.kcal.toStringAsFixed(0)} kkal',
-                              style: TextStyle(fontSize: 13, color: Theme.of(context).brightness == Brightness.dark ? darkTextSecondary : lightTextSecondary),
-                            ),
-                          ],
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                food.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  color: textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${food.weight.toStringAsFixed(0)} g  ·  ${food.kcal.toStringAsFixed(0)} kkal',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      GestureDetector(
-                        onTap: () => _openDetail(food),
-                        child: const Icon(Icons.add, size: 22, color: Color(0xFFA855F7)),
-                      ),
-                    ],
+                        const SizedBox(width: 12),
+                        const Icon(
+                          Icons.add,
+                          size: 22,
+                          color: AppPalette.rose,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 if (!isLast)
                   Padding(
-                    padding: EdgeInsets.only(left: 16),
-                    child: Divider(height: 1, thickness: 0.5, color: Theme.of(context).brightness == Brightness.dark ? darkBorder : lightBorder),
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Divider(
+                      height: 1,
+                      thickness: 0.5,
+                      color: dividerColor,
+                    ),
                   ),
               ],
             ),
@@ -305,68 +579,89 @@ void _onSearchChanged(String query) {
   }
 }
 
-// ── Marquee Text Widget ──────────────────────────────────────────────────────
-class _MarqueeText extends StatefulWidget {
-  final String text;
-  final TextStyle style;
+class _FoodSearchInputBar extends StatelessWidget {
+  const _FoodSearchInputBar({
+    required this.controller,
+    required this.focusNode,
+    required this.surface,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.onChanged,
+    required this.onSubmitted,
+  });
 
-  const _MarqueeText({required this.text, required this.style}); // ignore: unused_element
-
-  @override
-  State<_MarqueeText> createState() => _MarqueeTextState();
-}
-
-class _MarqueeTextState extends State<_MarqueeText> with SingleTickerProviderStateMixin {
-  late ScrollController _scrollController;
-  late AnimationController _animController;
-  bool _needsMarquee = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController = ScrollController();
-    _animController = AnimationController(vsync: this, duration: const Duration(seconds: 1));
-    WidgetsBinding.instance.addPostFrameCallback(_startIfNeeded);
-  }
-
-  void _startIfNeeded(Duration _) {
-    if (!_scrollController.hasClients) return;
-    final maxScroll = _scrollController.position.maxScrollExtent;
-    if (maxScroll > 0) {
-      setState(() => _needsMarquee = true);
-      _scrollLoop();
-    }
-  }
-
-  Future<void> _scrollLoop() async {
-    while (mounted && _needsMarquee) {
-      await Future.delayed(const Duration(seconds: 2));
-      if (!mounted || !_scrollController.hasClients) return;
-      final maxScroll = _scrollController.position.maxScrollExtent;
-      if (maxScroll <= 0) return;
-      const velocity = 30.0;
-      final duration = Duration(milliseconds: (maxScroll / velocity * 1000).round());
-      await _scrollController.animateTo(maxScroll, duration: duration, curve: Curves.linear);
-      await Future.delayed(const Duration(milliseconds: 600));
-      if (!mounted || !_scrollController.hasClients) return;
-      await _scrollController.animateTo(0, duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
-    }
-  }
-
-  @override
-  void dispose() {
-    _animController.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final Color surface;
+  final Color textPrimary;
+  final Color textSecondary;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      controller: _scrollController,
-      scrollDirection: Axis.horizontal,
-      physics: const NeverScrollableScrollPhysics(),
-      child: Text(widget.text, style: widget.style, maxLines: 1),
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 10),
+          Icon(Icons.search, color: textSecondary, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              textInputAction: TextInputAction.search,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              style: TextStyle(
+                fontSize: 15,
+                color: textPrimary,
+                fontWeight: FontWeight.w400,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Cari nama makanan…',
+                hintStyle: TextStyle(
+                  color: textSecondary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w400,
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
+                filled: false,
+                contentPadding: EdgeInsets.zero,
+                isDense: true,
+              ),
+            ),
+          ),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              if (value.text.isEmpty) {
+                return const SizedBox(width: 8);
+              }
+              return GestureDetector(
+                onTap: () {
+                  controller.clear();
+                  onChanged('');
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Icon(Icons.cancel, color: textSecondary, size: 16),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }

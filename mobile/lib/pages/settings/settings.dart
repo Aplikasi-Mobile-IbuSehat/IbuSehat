@@ -2,7 +2,10 @@ import 'package:flutter/cupertino.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mobile/pages/auth/auth_page.dart';
+import 'package:mobile/providers/progress_provider.dart';
+import 'package:mobile/providers/sleep_provider.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:provider/provider.dart';
 import 'package:mobile/pages/settings/edit_health_data_page.dart';
 import 'package:mobile/pages/skincare/skincare_page.dart';
 import 'package:mobile/pages/settings/bmi_calculator/bmi_calculator_page.dart';
@@ -252,12 +255,16 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
 
   Future<void> _handleLogout() async {
     final navigator = Navigator.of(context);
+    final progressProvider = context.read<ProgressProvider>();
+    final sleepProvider = context.read<SleepProvider>();
 
     final confirmed = await _showLogoutBottomSheet();
 
     if (confirmed != true) return;
     if (!mounted) return;
 
+    progressProvider.clear();
+    sleepProvider.clear();
     await AuthService.instance.signOut();
     navigator.pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const AuthPage()),

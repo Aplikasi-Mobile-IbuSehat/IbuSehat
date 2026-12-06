@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:mobile/pages/settings/edit_health_data_page.dart';
+import 'package:mobile/repositories/health_profile_repository.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/auth_service.dart';
 import 'package:mobile/theme/app_colors.dart';
 
@@ -37,11 +39,22 @@ class HealthGate {
     final auth = AuthService.instance;
     if (auth.healthDataCompleteSync) return true;
 
-    // Cache lokal bisa basi (mis. data diisi dari perangkat lain).
-    try {
-      await auth.syncUserFromApi().timeout(const Duration(seconds: 5));
-    } catch (_) {}
-    if (auth.healthDataCompleteSync) return true;
+    final user = await auth.currentUser;
+    if (user != null) {
+      final localProfile =
+          await HealthProfileRepository.instance.getProfile(user.effectiveId);
+      if (localProfile != null && localProfile.isComplete) {
+        await auth.setHealthDataComplete(true);
+        return true;
+      }
+    }
+
+    if (!ConnectivityService.instance.isOffline) {
+      try {
+        await auth.syncUserFromApi().timeout(const Duration(seconds: 3));
+      } catch (_) {}
+      if (auth.healthDataCompleteSync) return true;
+    }
     if (!context.mounted) return false;
 
     if (showIntro) {
@@ -68,36 +81,41 @@ class HealthGate {
       builder: (dialogContext) {
         final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
         final surface = isDark ? darkSurface : lightSurface;
+        final subtleBg =
+            isDark ? const Color(0xFF262626) : lightBackground;
+        final borderColor = isDark ? darkBorder : AppPalette.cardBorder;
         final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
         final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+        final iconColor = isDark ? darkIcon : lightIcon;
 
         return Dialog(
           backgroundColor: surface,
           surfaceTintColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: borderColor),
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
+            constraints: const BoxConstraints(maxWidth: 380),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
                     width: 64,
                     height: 64,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-                      ),
-                      shape: BoxShape.circle,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: subtleBg,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: borderColor),
                     ),
-                    child: const Icon(
-                      Icons.favorite_rounded,
-                      color: Colors.white,
-                      size: 30,
+                    child: Image.asset(
+                      'assets/logo/ibusehat_logo_transparent.png',
+                      fit: BoxFit.contain,
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -106,70 +124,99 @@ class HealthGate {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 19,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: textPrimary,
-                      letterSpacing: -0.3,
+                      letterSpacing: -0.4,
+                      height: 1.2,
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Fitur ini memakai data kesehatan kamu. Setelah diisi, '
-                    'kamu bisa mengakses:',
+                    'Lengkapi profil kesehatanmu agar rekomendasi dan fitur berikut sesuai dengan kondisimu:',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 13.5,
                       height: 1.45,
                       color: textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  for (final feature in _unlockedFeatures)
-                    _FeatureRow(
-                      icon: feature.icon,
-                      title: feature.title,
-                      subtitle: feature.subtitle,
-                      isDark: isDark,
-                      textPrimary: textPrimary,
-                      textSecondary: textSecondary,
+                  const SizedBox(height: 20),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: subtleBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: borderColor),
                     ),
-                  const SizedBox(height: 14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (int i = 0; i < _unlockedFeatures.length; i++) ...[
+                          _FeatureRow(
+                            icon: _unlockedFeatures[i].icon,
+                            title: _unlockedFeatures[i].title,
+                            subtitle: _unlockedFeatures[i].subtitle,
+                            surface: surface,
+                            borderColor: borderColor,
+                            iconColor: iconColor,
+                            textPrimary: textPrimary,
+                            textSecondary: textSecondary,
+                          ),
+                          if (i < _unlockedFeatures.length - 1)
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              indent: 16,
+                              endIndent: 16,
+                              color: borderColor,
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
                   SizedBox(
                     width: double.infinity,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppPalette.rose,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shadowColor: Colors.transparent,
+                        minimumSize: const Size(double.infinity, 48),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                        borderRadius: BorderRadius.circular(16),
                       ),
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.pop(dialogContext, true),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.transparent,
-                          foregroundColor: Colors.white,
-                          shadowColor: Colors.transparent,
-                          padding: const EdgeInsets.symmetric(vertical: 15),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        child: const Text(
-                          'Isi Data Kesehatan',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                          ),
+                      child: const Text(
+                        'Isi Data Kesehatan',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext, false),
-                    child: Text(
-                      'Nanti saja',
-                      style: TextStyle(
-                        color: textSecondary,
-                        fontWeight: FontWeight.w600,
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 44),
+                        foregroundColor: textSecondary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: Text(
+                        'Nanti saja',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -188,7 +235,9 @@ class _FeatureRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.isDark,
+    required this.surface,
+    required this.borderColor,
+    required this.iconColor,
     required this.textPrimary,
     required this.textSecondary,
   });
@@ -196,48 +245,54 @@ class _FeatureRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final bool isDark;
+  final Color surface;
+  final Color borderColor;
+  final Color iconColor;
   final Color textPrimary;
   final Color textSecondary;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isDark
-              ? const Color(0xFF4C1D95).withValues(alpha: 0.25)
-              : const Color(0xFFF5F0FF),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: const Color(0xFF8B5CF6), size: 22),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(fontSize: 12.5, color: textSecondary),
-                  ),
-                ],
-              ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: borderColor),
             ),
-          ],
-        ),
+            child: Icon(icon, color: iconColor, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

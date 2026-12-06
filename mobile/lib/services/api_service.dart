@@ -101,8 +101,22 @@ class ChatAccessException implements Exception {
   String toString() => message;
 }
 
+/// Dilempar ketika jaringan mati, timeout, atau server gagal dijangkau (5xx)
+/// agar pemanggil dapat beralih mulus ke jawaban chatbot offline.
+class ChatNetworkException implements Exception {
+  final String message;
+
+  const ChatNetworkException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 class ApiService {
-  static const _timeout = Duration(seconds: 30);
+  ApiService({http.Client? client}) : _client = client ?? http.Client();
+
+  static const _timeout = Duration(seconds: 12);
+  final http.Client _client;
 
   Future<Map<String, String>> _authHeaders() async {
     final token = await AuthService.instance.token;
@@ -131,12 +145,16 @@ class ApiService {
   ///
   /// Riwayat percakapan disimpan di server per sesi, jadi cukup kirim
   /// [sessionId] (null = mulai sesi baru). Id sesi dikembalikan di hasil.
-  Future<ChatResult> sendChatMessage(String prompt, {int? sessionId}) async {
+  Future<ChatResult> sendChatMessage(
+    String prompt, {
+    int? sessionId,
+    Duration timeout = _timeout,
+  }) async {
     final headers = await _authHeaders();
     final http.Response response;
 
     try {
-      response = await http
+      response = await _client
           .post(
             Uri.parse('${ApiConfig.apiBaseUrl}/gemini/chat'),
             headers: headers,
@@ -145,11 +163,15 @@ class ApiService {
               'session_id': ?sessionId,
             }),
           )
-          .timeout(_timeout);
+          .timeout(timeout);
     } on TimeoutException {
-      throw Exception('Server terlalu lama merespons. Coba lagi ya.');
+      throw const ChatNetworkException(
+        'Server terlalu lama merespons.',
+      );
     } catch (_) {
-      throw Exception('Tidak dapat terhubung ke server.');
+      throw const ChatNetworkException(
+        'Tidak dapat terhubung ke server.',
+      );
     }
 
     final body = _decode(response);
@@ -196,19 +218,27 @@ class ApiService {
       );
     }
 
+    if (response.statusCode >= 500) {
+      throw ChatNetworkException(
+        body['message']?.toString() ?? 'Server sedang tidak dapat dijangkau.',
+      );
+    }
+
     throw Exception(
       body['message']?.toString() ?? 'Terjadi kesalahan server.',
     );
   }
 
   /// Daftar sesi chat milik pengguna, terbaru dulu.
-  Future<List<ChatSessionSummary>> fetchChatSessions() async {
-    final response = await http
+  Future<List<ChatSessionSummary>> fetchChatSessions({
+    Duration timeout = _timeout,
+  }) async {
+    final response = await _client
         .get(
           Uri.parse('${ApiConfig.apiBaseUrl}/gemini/sessions'),
           headers: await _authHeaders(),
         )
-        .timeout(_timeout);
+        .timeout(timeout);
 
     final body = _decode(response);
 
@@ -224,7 +254,7 @@ class ApiService {
 
   /// Isi satu sesi chat, urut dari pesan terlama.
   Future<List<ChatHistoryMessage>> fetchChatMessages(int sessionId) async {
-    final response = await http
+    final response = await _client
         .get(
           Uri.parse('${ApiConfig.apiBaseUrl}/gemini/sessions/$sessionId/messages'),
           headers: await _authHeaders(),
@@ -246,7 +276,7 @@ class ApiService {
 
   /// Hapus satu sesi chat beserta seluruh pesannya.
   Future<void> deleteChatSession(int sessionId) async {
-    final response = await http
+    final response = await _client
         .delete(
           Uri.parse('${ApiConfig.apiBaseUrl}/gemini/sessions/$sessionId'),
           headers: await _authHeaders(),

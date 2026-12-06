@@ -8,16 +8,18 @@ class TrackingNotifications {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
+  static FlutterLocalNotificationsPlugin get plugin => _plugin;
+
   static GlobalKey<NavigatorState>? _navigatorKey;
+  static bool _initialized = false;
 
   static const int notificationId = 9001;
   static const String channelId = 'ibu_sehat_tracking';
   static const String channelName = 'Pelacakan aktivitas';
   static const String payloadOpenTracking = 'open_tracking';
 
-  static Future<void> init(GlobalKey<NavigatorState> navigatorKey) async {
-    _navigatorKey = navigatorKey;
-
+  static Future<void> ensureInitialized() async {
+    if (_initialized) return;
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     const darwinInit = DarwinInitializationSettings();
     const initSettings = InitializationSettings(
@@ -29,6 +31,13 @@ class TrackingNotifications {
       initSettings,
       onDidReceiveNotificationResponse: _onNotificationResponse,
     );
+    _initialized = true;
+  }
+
+  static Future<void> init(GlobalKey<NavigatorState> navigatorKey) async {
+    _navigatorKey = navigatorKey;
+
+    await ensureInitialized();
 
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();

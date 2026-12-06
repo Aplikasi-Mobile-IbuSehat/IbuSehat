@@ -51,10 +51,10 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? darkBackground : const Color(0xFFF8F9FE);
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
 
     return Scaffold(
-      backgroundColor: bgColor,
+      backgroundColor: Colors.transparent,
       body: CustomScrollView(
         controller: _scrollController,
         physics: const BouncingScrollPhysics(),
@@ -62,16 +62,16 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
           _buildAppBar(context, isDark),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 100),
+              padding: EdgeInsets.fromLTRB(20, 22, 20, bottomSafe + 36),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildOverviewSection(isDark),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 28),
                   _buildRecommendationSection(isDark),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 28),
                   _buildAvoidSection(isDark),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 28),
                   _buildExpertTipsSection(),
                 ],
               ),
@@ -83,22 +83,22 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
   }
 
   Widget _buildAppBar(BuildContext context, bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final collapsedBg = AppPalette.pageTopColor(isDark);
 
     return SliverAppBar(
-      expandedHeight: 280,
+      expandedHeight: 260,
       pinned: true,
       stretch: true,
       elevation: 0,
       scrolledUnderElevation: 0,
-      backgroundColor: surface,
-      surfaceTintColor: surface,
+      backgroundColor: _isCollapsed ? collapsedBg : Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       leading: IconButton(
         icon: Icon(
-          Icons.arrow_back_ios_new_rounded, 
-          color: _isCollapsed ? textPrimary : Colors.white, 
-          size: 20
+          Icons.arrow_back_ios_new_rounded,
+          color: _isCollapsed ? textPrimary : Colors.white,
+          size: 19,
         ),
         onPressed: () => Navigator.pop(context),
       ),
@@ -110,7 +110,8 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
           style: TextStyle(
             color: textPrimary,
             fontSize: 16,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.3,
           ),
         ),
       ),
@@ -122,36 +123,31 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
         background: Stack(
           fit: StackFit.expand,
           children: [
-            // Header Image
             Image.asset(
               widget.imagePath,
               fit: BoxFit.cover,
               errorBuilder: (context, error, stackTrace) => Container(
                 color: widget.themeColor,
-                child: Center(
-                  child: Icon(Icons.image_not_supported_rounded, color: Colors.white.withValues(alpha: 0.5), size: 64),
-                ),
               ),
             ),
-            // Fade overlay for text readability
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withValues(alpha: 0.3),
+                    Colors.black.withValues(alpha: 0.30),
                     Colors.transparent,
-                    Colors.black.withValues(alpha: 0.6),
+                    Colors.black.withValues(alpha: 0.68),
                   ],
-                  stops: const [0.0, 0.5, 1.0],
+                  stops: const [0.0, 0.45, 1.0],
                 ),
               ),
             ),
             Positioned(
-              bottom: 24,
-              left: 24,
-              right: 24,
+              bottom: 22,
+              left: 20,
+              right: 20,
               child: AnimatedOpacity(
                 duration: const Duration(milliseconds: 200),
                 opacity: _isCollapsed ? 0 : 1,
@@ -161,10 +157,10 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
                     Text(
                       'PERAWATAN KULIT',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 2,
+                        color: Colors.white.withValues(alpha: 0.82),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.1,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -172,9 +168,10 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
                       widget.title,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,
+                        height: 1.15,
                       ),
                     ),
                   ],
@@ -188,34 +185,30 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
   }
 
   Widget _buildOverviewSection(bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
+    final surface = isDark ? darkSurface : lightSurface;
+    final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('Tentang Kondisi Ini', widget.themeColor),
-        const SizedBox(height: 16),
+        _sectionHeading('Tentang Kondisi Ini', textPrimary),
+        const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.all(20),
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: surface,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: isDark ? null : [
-              BoxShadow(
-                color: widget.themeColor.withValues(alpha: 0.05),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: cardBorder),
           ),
           child: Text(
             widget.overview,
             style: TextStyle(
-              fontSize: 15,
-              height: 1.7,
-              color: textPrimary.withValues(alpha: 0.8),
-              fontWeight: FontWeight.w500,
+              fontSize: 14.5,
+              height: 1.65,
+              color: textPrimary,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ),
@@ -224,109 +217,153 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
   }
 
   Widget _buildRecommendationSection(bool isDark) {
+    final surface = isDark ? darkSurface : lightSurface;
+    final cardBorder = isDark ? darkBorder : AppPalette.cardBorder;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('Langkah Perawatan', const Color(0xFF10B981)),
-        const SizedBox(height: 16),
-        ...widget.recommendations.map((item) => _buildRecommendCard(item, isDark)),
+        _sectionHeading('Langkah Perawatan', textPrimary),
+        const SizedBox(height: 12),
+        Container(
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: cardBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: List.generate(widget.recommendations.length, (index) {
+              final item = widget.recommendations[index];
+              return Column(
+                children: [
+                  if (index > 0)
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 58,
+                      endIndent: 18,
+                      color: cardBorder,
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 15,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: AppPalette.green,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '${index + 1}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: textPrimary,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                item.desc,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.5,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildRecommendCard(ItemDetail item, bool isDark) {
-    final surface = isDark ? darkSurface : Colors.white;
-    final textPrimary = isDark ? darkTextPrimary : const Color(0xFF1F1235);
-    final textSecondary = isDark ? darkTextSecondary : const Color(0xFF1F1235).withValues(alpha:0.6);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.1)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF10B981).withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.check_circle_outline_rounded, 
-              color: Color(0xFF10B981), size: 22),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.title,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  item.desc,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.5,
-                    color: textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildAvoidSection(bool isDark) {
-    final boxColor = isDark ? const Color(0xFF3F1616) : const Color(0xFFFEF2F2);
-    final textColor = isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B);
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final boxColor = isDark ? const Color(0xFF2B1C22) : AppPalette.roseFaint;
+    final boxBorder = isDark ? darkBorder : AppPalette.cardBorder;
+    final textColor = isDark ? darkTextPrimary : AppPalette.maroon;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionLabel('Yang Harus Dihindari', const Color(0xFFEF4444)),
-        const SizedBox(height: 16),
+        _sectionHeading('Yang Harus Dihindari', textPrimary),
+        const SizedBox(height: 12),
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
             color: boxColor,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFFEF4444).withValues(alpha: 0.1)),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: boxBorder),
           ),
           child: Column(
-            children: widget.avoid.map((item) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.close_rounded, color: Color(0xFFEF4444), size: 18),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      item,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
+            children: List.generate(widget.avoid.length, (index) {
+              final item = widget.avoid[index];
+              final isLast = index == widget.avoid.length - 1;
+              return Padding(
+                padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      margin: const EdgeInsets.only(top: 7),
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(
+                        color: AppPalette.roseDeep,
+                        shape: BoxShape.circle,
                       ),
                     ),
-                  ),
-                ],
-              ),
-            )).toList(),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        item,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: textColor,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
           ),
         ),
       ],
@@ -335,53 +372,31 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
 
   Widget _buildExpertTipsSection() {
     return Container(
-      padding: const EdgeInsets.all(24),
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF8B5CF6).withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        gradient: AppPalette.buttonGradient,
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 20),
-              ),
-              const SizedBox(width: 12),
-              const Text(
-                'Tips Ahli untuk Ibu',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
+          Text(
+            'TIPS AHLI',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.80),
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Text(
             widget.tips,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.95),
+            style: const TextStyle(
+              color: Colors.white,
               fontSize: 14,
-              height: 1.6,
+              height: 1.55,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -390,21 +405,14 @@ class _SkincareDetailPageState extends State<SkincareDetailPage> {
     );
   }
 
-  Widget _sectionLabel(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        label.toUpperCase(),
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-          color: color,
-          letterSpacing: 1,
-        ),
+  Widget _sectionHeading(String label, Color textPrimary) {
+    return Text(
+      label,
+      style: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: textPrimary,
+        letterSpacing: -0.3,
       ),
     );
   }

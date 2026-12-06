@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:mobile/theme/app_colors.dart';
 import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mobile/theme/app_colors.dart';
 
 class BMICalculatorPage extends StatefulWidget {
   const BMICalculatorPage({super.key});
@@ -22,77 +24,133 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
   String _bmiStatus = '';
   Color _bmiStatusColor = Colors.grey;
 
+  String _bodyFatStatus = '';
+  Color _bodyFatStatusColor = Colors.grey;
+
   String _whtrStatus = '';
   Color _whtrStatusColor = Colors.grey;
 
+  static double? _parseDecimal(String raw) {
+    final normalized = raw.trim().replaceAll(',', '.');
+    if (normalized.isEmpty) return null;
+    return double.tryParse(normalized);
+  }
+
   void _calculateAll() {
-    final weight = double.tryParse(_weightController.text);
-    final height = double.tryParse(_heightController.text);
-    final age = double.tryParse(_ageController.text);
-    final waist = double.tryParse(_waistController.text);
+    final weight = _parseDecimal(_weightController.text);
+    final height = _parseDecimal(_heightController.text);
+    final age = _parseDecimal(_ageController.text);
+    final waist = _parseDecimal(_waistController.text);
 
-    final validWeight = weight != null && weight > 0;
-    final validHeight = height != null && height > 0;
-    final validAge = age != null && age > 0;
-    final validWaist = waist != null && waist > 0;
+    // Validasi rentang fisiologis wajar agar input parsial (mis. "1" dari "160")
+    // tidak menghasilkan angka ekstrem, serta mereset kartu saat field dikosongkan.
+    final validWeight = weight != null && weight >= 20 && weight <= 300;
+    final validHeight = height != null && height >= 100 && height <= 250;
+    final validAge = age != null && age >= 12 && age <= 100;
+    final validWaist = waist != null && waist >= 40 && waist <= 200;
 
-    if (validWeight && validHeight && validAge) {
-      setState(() {
-        // 1. BMI
-        final bmi = weight / math.pow(height / 100, 2);
-        _bmi = bmi;
-        _updateBMIStatus(bmi);
+    setState(() {
+      // 1. BMI — hanya membutuhkan berat & tinggi (independen dari umur)
+      if (validWeight && validHeight) {
+        final rawBmi = weight / math.pow(height / 100, 2);
+        // Bulatkan 1 desimal terlebih dahulu agar batas klasifikasi (18.5, 25.0, 30.0)
+        // selalu 100% konsisten dengan angka yang tampil di layar & tabel klasifikasi.
+        final roundedBmi = (rawBmi * 10).roundToDouble() / 10;
+        _bmi = roundedBmi;
+        _updateBMIStatus(roundedBmi);
 
-        // 2. Body Fat % — Deurenberg et al. (1991), wanita
+        // 2. Body Fat % — Deurenberg et al. (1991), wanita dewasa:
         // BF% = 1.20 × BMI + 0.23 × Age − 5.4
-        _bodyFat = 1.20 * bmi + 0.23 * age - 5.4;
-
-        // 3. WHtR (opsional)
-        if (validWaist) {
-          _whtr = waist / height;
-          _updateWHtRStatus(_whtr!);
+        if (validAge) {
+          final rawBf = (1.20 * rawBmi + 0.23 * age - 5.4).clamp(3.0, 75.0);
+          final roundedBf = (rawBf * 10).roundToDouble() / 10;
+          _bodyFat = roundedBf;
+          _updateBodyFatStatus(roundedBf);
         } else {
-          _whtr = null;
-          _whtrStatus = '';
-          _whtrStatusColor = Colors.grey;
+          _bodyFat = null;
+          _bodyFatStatus = '';
+          _bodyFatStatusColor = Colors.grey;
         }
-      });
-    }
+      } else {
+        _bmi = null;
+        _bmiStatus = '';
+        _bmiStatusColor = Colors.grey;
+
+        _bodyFat = null;
+        _bodyFatStatus = '';
+        _bodyFatStatusColor = Colors.grey;
+      }
+
+      // 3. WHtR — hanya membutuhkan lingkar pinggang & tinggi badan
+      if (validWaist && validHeight) {
+        final rawWhtr = waist / height;
+        // Bulatkan 2 desimal agar batas klasifikasi (0.40, 0.50, 0.60)
+        // konsisten dengan angka yang ditampilkan (toStringAsFixed(2)).
+        final roundedWhtr = (rawWhtr * 100).roundToDouble() / 100;
+        _whtr = roundedWhtr;
+        _updateWHtRStatus(roundedWhtr);
+      } else {
+        _whtr = null;
+        _whtrStatus = '';
+        _whtrStatusColor = Colors.grey;
+      }
+    });
   }
 
   void _updateBMIStatus(double bmi) {
     if (bmi < 18.5) {
       _bmiStatus = 'Kekurangan Berat Badan';
-      _bmiStatusColor = const Color(0xFF3B82F6);
-    } else if (bmi < 25) {
+      _bmiStatusColor = AppPalette.sky;
+    } else if (bmi >= 18.5 && bmi < 25.0) {
       _bmiStatus = 'Normal (Ideal)';
-      _bmiStatusColor = const Color(0xFF10B981);
-    } else if (bmi < 30) {
+      _bmiStatusColor = AppPalette.green;
+    } else if (bmi >= 25.0 && bmi < 30.0) {
       _bmiStatus = 'Kelebihan Berat Badan';
-      _bmiStatusColor = const Color(0xFFF59E0B);
+      _bmiStatusColor = AppPalette.amber;
     } else {
       _bmiStatus = 'Obesitas';
-      _bmiStatusColor = const Color(0xFFEF4444);
+      _bmiStatusColor = AppPalette.roseDeep;
+    }
+  }
+
+  void _updateBodyFatStatus(double bodyFat) {
+    // Klasifikasi persentase lemak tubuh wanita (ACE):
+    // < 14.0% Rendah, 14.0–20.9% Atletis, 21.0–24.9% Bugar,
+    // 25.0–31.9% Normal, ≥ 32.0% Tinggi.
+    if (bodyFat < 14.0) {
+      _bodyFatStatus = 'Rendah (Lemak Esensial)';
+      _bodyFatStatusColor = AppPalette.sky;
+    } else if (bodyFat >= 14.0 && bodyFat < 21.0) {
+      _bodyFatStatus = 'Atletis';
+      _bodyFatStatusColor = AppPalette.green;
+    } else if (bodyFat >= 21.0 && bodyFat < 25.0) {
+      _bodyFatStatus = 'Bugar (Ideal)';
+      _bodyFatStatusColor = AppPalette.green;
+    } else if (bodyFat >= 25.0 && bodyFat < 32.0) {
+      _bodyFatStatus = 'Normal (Cukup)';
+      _bodyFatStatusColor = AppPalette.amber;
+    } else {
+      _bodyFatStatus = 'Tinggi (Berlebih)';
+      _bodyFatStatusColor = AppPalette.roseDeep;
     }
   }
 
   void _updateWHtRStatus(double whtr) {
-    if (whtr < 0.5) {
-      _whtrStatus = 'Risiko Rendah / Sehat';
-      _whtrStatusColor = const Color(0xFF10B981);
-    } else if (whtr < 0.6) {
+    // Klasifikasi WHtR (Ashwell / NICE):
+    // < 0.40 Terlalu Ramping, 0.40–0.49 Sehat, 0.50–0.59 Risiko Meningkat, ≥ 0.60 Risiko Tinggi.
+    if (whtr < 0.40) {
+      _whtrStatus = 'Terlalu Ramping (Kurang)';
+      _whtrStatusColor = AppPalette.sky;
+    } else if (whtr >= 0.40 && whtr < 0.50) {
+      _whtrStatus = 'Risiko Rendah (Sehat)';
+      _whtrStatusColor = AppPalette.green;
+    } else if (whtr >= 0.50 && whtr < 0.60) {
       _whtrStatus = 'Risiko Meningkat';
-      _whtrStatusColor = const Color(0xFFF59E0B);
+      _whtrStatusColor = AppPalette.amber;
     } else {
       _whtrStatus = 'Risiko Tinggi';
-      _whtrStatusColor = const Color(0xFFEF4444);
+      _whtrStatusColor = AppPalette.roseDeep;
     }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    // Tidak ada kalkulasi awal — kartu tetap tampil dengan nilai kosong
   }
 
   @override
@@ -108,16 +166,19 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
+        centerTitle: true,
         title: Text(
           'Kalkulator Kesehatan',
           style: TextStyle(
-            fontWeight: FontWeight.w800,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
             color: textPrimary,
-            letterSpacing: -0.5,
+            letterSpacing: -0.3,
           ),
         ),
         backgroundColor: Colors.transparent,
@@ -125,27 +186,33 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
         scrolledUnderElevation: 0,
         elevation: 0,
         leading: IconButton(
-          icon: Icon(Icons.arrow_back_ios_new_rounded, color: textPrimary, size: 20),
+          icon: Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: textPrimary,
+            size: 19,
+          ),
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: SafeArea(
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.all(24),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(20, 12, 20, bottomSafe + 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildInputSection(isDark),
-              const SizedBox(height: 32),
-              _buildBMIResultCard(),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
+              _buildBMIResultCard(isDark),
+              const SizedBox(height: 14),
               _buildBodyFatCard(isDark),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               _buildWHtRSection(isDark),
-              const SizedBox(height: 32),
+              const SizedBox(height: 28),
               _buildBMITable(isDark),
-              const SizedBox(height: 100),
             ],
           ),
         ),
@@ -155,13 +222,13 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
 
   Widget _buildInputSection(bool isDark) {
     final surface = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : lightBorder;
+    final border = isDark ? darkBorder : AppPalette.cardBorder;
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: surface.withValues(alpha: isDark ? 0.9 : 0.6),
-        borderRadius: BorderRadius.circular(32),
+        color: surface,
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: border),
       ),
       child: Column(
@@ -170,32 +237,40 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
             label: 'Berat Badan',
             controller: _weightController,
             unit: 'Kg',
+            hint: '30 – 200',
             isDark: isDark,
-            onChanged: (v) => _calculateAll(),
+            allowDecimal: true,
+            onChanged: (_) => _calculateAll(),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           _buildInputField(
             label: 'Tinggi Badan',
             controller: _heightController,
             unit: 'Cm',
+            hint: '100 – 220',
             isDark: isDark,
-            onChanged: (v) => _calculateAll(),
+            allowDecimal: true,
+            onChanged: (_) => _calculateAll(),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           _buildInputField(
             label: 'Umur',
             controller: _ageController,
             unit: 'Tahun',
+            hint: '12 – 80',
             isDark: isDark,
-            onChanged: (v) => _calculateAll(),
+            allowDecimal: false,
+            onChanged: (_) => _calculateAll(),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           _buildInputField(
-            label: 'Lingkar Pinggang (Opsional)',
+            label: 'Lingkar Pinggang',
             controller: _waistController,
             unit: 'Cm',
+            hint: 'Kosongkan jika belum diukur',
             isDark: isDark,
-            onChanged: (v) => _calculateAll(),
+            allowDecimal: true,
+            onChanged: (_) => _calculateAll(),
             isOptional: true,
           ),
         ],
@@ -207,14 +282,16 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
     required String label,
     required TextEditingController controller,
     required String unit,
+    required String hint,
     required bool isDark,
+    required bool allowDecimal,
     required ValueChanged<String> onChanged,
     bool isOptional = false,
   }) {
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final surface = isDark ? darkBackground : lightSurface;
-    final border = isDark ? darkBorder : const Color(0x0D000000);
+    final fieldBg = isDark ? darkBackground : AppPalette.sheet;
+    final border = isDark ? darkBorder : AppPalette.cardBorder;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -224,7 +301,7 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w700,
                 color: textPrimary,
               ),
@@ -234,7 +311,7 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
-                  color: textSecondary.withValues(alpha:0.12),
+                  color: isDark ? darkBorder : AppPalette.track,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -249,24 +326,35 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
             ],
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
-            color: surface,
+            color: fieldBg,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: border),
           ),
           child: TextField(
             controller: controller,
-            keyboardType: TextInputType.number,
+            keyboardType: TextInputType.numberWithOptions(decimal: allowDecimal),
+            inputFormatters: [
+              allowDecimal
+                  ? FilteringTextInputFormatter.allow(
+                      RegExp(r'^\d*[.,]?\d*'),
+                    )
+                  : FilteringTextInputFormatter.digitsOnly,
+            ],
             onChanged: onChanged,
             style: TextStyle(
-              fontSize: 18,
+              fontSize: 17,
               fontWeight: FontWeight.w700,
               color: textPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
             decoration: InputDecoration(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
@@ -274,11 +362,11 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
               errorBorder: InputBorder.none,
               focusedErrorBorder: InputBorder.none,
               filled: false,
-              hintText: isOptional ? 'Kosongkan jika tidak ada' : null,
+              hintText: hint,
               hintStyle: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
-                color: textSecondary.withValues(alpha: 0.5),
+                color: textSecondary,
               ),
               suffixText: unit,
               suffixStyle: TextStyle(
@@ -292,61 +380,59 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
     );
   }
 
-  // ── BMI Result Card (existing style) ────────────────────────────────────────
-  Widget _buildBMIResultCard() {
-    final displayColor = _bmi != null ? _bmiStatusColor : Colors.grey;
+  Widget _buildBMIResultCard(bool isDark) {
+    final hasBmi = _bmi != null;
+    final gradient = hasBmi
+        ? LinearGradient(
+            colors: [_bmiStatusColor.withValues(alpha: 0.86), _bmiStatusColor],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          )
+        : AppPalette.buttonGradient;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(32),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [displayColor.withValues(alpha: 0.8), displayColor],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(32),
-        boxShadow: [
-          BoxShadow(
-            color: displayColor.withValues(alpha: 0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        gradient: gradient,
+        borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
         children: [
-          const Text(
-            'Skor BMI Anda',
+          Text(
+            'SKOR BMI ANDA',
             style: TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+              color: Colors.white.withValues(alpha: 0.84),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.0,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            _bmi != null ? _bmi!.toStringAsFixed(1) : '—',
+            hasBmi ? _bmi!.toStringAsFixed(1) : '—',
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 64,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -2,
+              fontSize: 54,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -1.8,
+              height: 1.05,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(20),
+              color: Colors.white.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(99),
             ),
             child: Text(
-              _bmi != null ? _bmiStatus : 'Isi data untuk melihat hasil',
+              hasBmi ? _bmiStatus : 'Isi berat & tinggi untuk melihat hasil',
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -355,35 +441,37 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
     );
   }
 
-  // ── Body Fat Percentage Card ────────────────────────────────────────────────
   Widget _buildBodyFatCard(bool isDark) {
     final surface = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : lightBorder;
+    final border = isDark ? darkBorder : AppPalette.cardBorder;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-
-    const accentColor = Color(0xFFEC4899); // pink — wanita
+    final badgeColor = _bodyFat != null ? _bodyFatStatusColor : AppPalette.rose;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: surface.withValues(alpha: isDark ? 0.9 : 0.6),
-        borderRadius: BorderRadius.circular(32),
+        color: surface,
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: border),
       ),
       child: Row(
         children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: accentColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
+              color: badgeColor,
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.favorite_rounded, color: accentColor, size: 28),
+            child: const Icon(
+              Icons.favorite_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,32 +479,51 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
                 Text(
                   'Estimasi Lemak Tubuh',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: textSecondary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
-                  _bodyFat != null ? '${_bodyFat!.toStringAsFixed(2)}%' : '— %',
+                  _bodyFat != null ? '${_bodyFat!.toStringAsFixed(1)}%' : '— %',
                   style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
                     color: textPrimary,
-                    letterSpacing: -1,
+                    letterSpacing: -0.8,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+                const SizedBox(height: 4),
+                if (_bodyFat != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _bodyFatStatusColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _bodyFatStatus,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: _bodyFatStatusColor,
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    'Isi berat, tinggi & umur',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: textSecondary,
+                    ),
+                  ),
               ],
-            ),
-          ),
-          Text(
-            'Body\nFat %',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: accentColor,
-              height: 1.3,
             ),
           ),
         ],
@@ -424,36 +531,46 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
     );
   }
 
-  // ── WHtR Section ────────────────────────────────────────────────────────────
   Widget _buildWHtRSection(bool isDark) {
     final surface = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : lightBorder;
+    final border = isDark ? darkBorder : AppPalette.cardBorder;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
 
     if (_whtr == null) {
-      // Lingkar pinggang tidak diisi — tampilkan pesan saran
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: surface.withValues(alpha: isDark ? 0.9 : 0.6),
-          borderRadius: BorderRadius.circular(24),
+          color: surface,
+          borderRadius: BorderRadius.circular(22),
           border: Border.all(color: border),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.info_outline_rounded, color: textSecondary, size: 20),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppPalette.sky,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.straighten_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Tambahkan lingkar pinggang untuk analisis risiko lemak perut yang lebih akurat.',
+                'Tambahkan lingkar pinggang untuk analisis risiko lemak perut (WHtR) yang lebih akurat.',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
                   color: textSecondary,
-                  height: 1.5,
+                  height: 1.45,
                 ),
               ),
             ),
@@ -462,27 +579,30 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
       );
     }
 
-    // WHtR tersedia
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: surface.withValues(alpha: isDark ? 0.9 : 0.6),
-        borderRadius: BorderRadius.circular(32),
+        color: surface,
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: border),
       ),
       child: Row(
         children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: _whtrStatusColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
+              color: _whtrStatusColor,
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(Icons.monitor_weight_outlined, color: _whtrStatusColor, size: 28),
+            child: const Icon(
+              Icons.straighten_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -490,27 +610,31 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
                 Text(
                   'Rasio Pinggang-Tinggi (WHtR)',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: textSecondary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
-                  _whtr != null ? _whtr!.toStringAsFixed(2) : '—',
+                  _whtr!.toStringAsFixed(2),
                   style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
                     color: textPrimary,
-                    letterSpacing: -1,
+                    letterSpacing: -0.8,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: _whtrStatusColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
+                    color: _whtrStatusColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     _whtrStatus,
@@ -529,11 +653,11 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
     );
   }
 
-  // ── BMI Classification Table (unchanged) ────────────────────────────────────
   Widget _buildBMITable(bool isDark) {
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final surface = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : lightBorder;
+    final border = isDark ? darkBorder : AppPalette.cardBorder;
+    final bmi = _bmi;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -541,25 +665,51 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
         Text(
           'Klasifikasi BMI',
           style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
             color: textPrimary,
-            letterSpacing: -0.5,
+            letterSpacing: -0.3,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Container(
           decoration: BoxDecoration(
-            color: surface.withValues(alpha: isDark ? 0.9 : 0.5),
-            borderRadius: BorderRadius.circular(24),
+            color: surface,
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(color: border),
           ),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
-              _buildTableItem('Kurang', '< 18.5', const Color(0xFF3B82F6), isDark: isDark, isFirst: true),
-              _buildTableItem('Normal', '18.5 - 24.9', const Color(0xFF10B981), isDark: isDark),
-              _buildTableItem('Kelebihan', '25.0 - 29.9', const Color(0xFFF59E0B), isDark: isDark),
-              _buildTableItem('Obesitas', '≥ 30.0', const Color(0xFFEF4444), isDark: isDark, isLast: true),
+              _buildTableItem(
+                'Kurang',
+                '< 18.5',
+                AppPalette.sky,
+                isActive: bmi != null && bmi < 18.5,
+                isDark: isDark,
+              ),
+              _buildTableItem(
+                'Normal (Ideal)',
+                '18.5 – 24.9',
+                AppPalette.green,
+                isActive: bmi != null && bmi >= 18.5 && bmi < 25.0,
+                isDark: isDark,
+              ),
+              _buildTableItem(
+                'Kelebihan',
+                '25.0 – 29.9',
+                AppPalette.amber,
+                isActive: bmi != null && bmi >= 25.0 && bmi < 30.0,
+                isDark: isDark,
+              ),
+              _buildTableItem(
+                'Obesitas',
+                '≥ 30.0',
+                AppPalette.roseDeep,
+                isActive: bmi != null && bmi >= 30.0,
+                isDark: isDark,
+                isLast: true,
+              ),
             ],
           ),
         ),
@@ -567,15 +717,22 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
     );
   }
 
-  Widget _buildTableItem(String label, String range, Color color,
-      {required bool isDark, bool isFirst = false, bool isLast = false}) {
+  Widget _buildTableItem(
+    String label,
+    String range,
+    Color color, {
+    required bool isDark,
+    bool isActive = false,
+    bool isLast = false,
+  }) {
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final divider = isDark ? darkBorder : const Color(0x0D000000);
+    final divider = isDark ? darkBorder : AppPalette.cardBorder;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
       decoration: BoxDecoration(
+        color: isActive ? color.withValues(alpha: isDark ? 0.16 : 0.08) : null,
         border: Border(
           bottom: isLast ? BorderSide.none : BorderSide(color: divider),
         ),
@@ -586,16 +743,16 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
           Row(
             children: [
               Container(
-                width: 12,
-                height: 12,
+                width: 10,
+                height: 10,
                 decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
               const SizedBox(width: 12),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 14.5,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
                   color: textPrimary,
                 ),
               ),
@@ -604,9 +761,10 @@ class _BMICalculatorPageState extends State<BMICalculatorPage> {
           Text(
             range,
             style: TextStyle(
-              fontSize: 15,
+              fontSize: 14.5,
               fontWeight: FontWeight.w700,
-              color: textSecondary,
+              color: isActive ? color : textSecondary,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],

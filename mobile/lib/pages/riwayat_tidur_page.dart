@@ -220,16 +220,15 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? darkBackground : lightBackground;
     final surface = isDark ? darkSurface : lightSurface;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
     final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
 
     return Scaffold(
-      backgroundColor: bg,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: bg,
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
@@ -315,7 +314,6 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
       ),
       body: _buildBody(
         isDark: isDark,
-        bg: bg,
         surface: surface,
         textPrimary: textPrimary,
         textSecondary: textSecondary,
@@ -326,7 +324,6 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
 
   Widget _buildBody({
     required bool isDark,
-    required Color bg,
     required Color surface,
     required Color textPrimary,
     required Color textSecondary,

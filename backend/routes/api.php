@@ -9,7 +9,7 @@ use App\Http\Controllers\FoodController;
 use App\Http\Controllers\FoodLogController;
 use App\Http\Controllers\SupplementController;
 use App\Http\Controllers\SupplementLogController;
-use App\Http\Controllers\FcmTokenController;
+use App\Http\Controllers\CatalogSyncController;
 use App\Http\Controllers\SleepController;
 use App\Http\Controllers\SleepLogController;
 use App\Http\Controllers\ActivityController;
@@ -29,6 +29,7 @@ Route::get('/test', function () {
 // ─────────────────────────────────────────────
 // Auth routes (public)
 // ─────────────────────────────────────────────
+Route::post('/auth/firebase', [AuthController::class, 'firebaseLogin']);
 Route::post('/auth/google', [AuthController::class, 'googleLogin']);
 
 // ─────────────────────────────────────────────
@@ -40,6 +41,8 @@ Route::get('/workout-programs/{id}', [WorkoutProgramController::class, 'show']);
 // ─────────────────────────────────────────────
 // Foods catalog (public read)
 // ─────────────────────────────────────────────
+Route::get('/catalog/version', [CatalogSyncController::class, 'version']);
+
 Route::prefix('foods')->group(function () {
     Route::get('/', [FoodController::class, 'index']);
     Route::get('/categories', [FoodController::class, 'categories']);
@@ -72,11 +75,9 @@ Route::middleware('auth:sanctum')->group(function () {
     // ── Water Intake ───────────────────────────
     Route::get('/user/water-intake', [WaterIntakeController::class, 'index']);
     Route::get('/user/water-intake/weekly', [WaterIntakeController::class, 'weekly']);
+    Route::get('/user/water-intake/history', [WaterIntakeController::class, 'history']);
     Route::post('/user/water-intake/add', [WaterIntakeController::class, 'add']);
     Route::post('/user/water-intake/reduce', [WaterIntakeController::class, 'reduce']);
-
-    // ── FCM Token ──────────────────────────────
-    Route::post('/fcm-token', [FcmTokenController::class, 'store']);
 
     // ── Chatbot AI (Gemini) — wajib data kesehatan lengkap ─────
     // Ini SATU-SATUNYA jalur user-facing untuk menambah data master baru ke
