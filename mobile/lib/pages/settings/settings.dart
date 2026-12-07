@@ -24,7 +24,7 @@ import 'package:provider/provider.dart';
 const _danger = Color(0xFFD64545);
 const _dangerSoft = Color(0xFFFFF1F2);
 
-/// Tab "Profil & Pengaturan": kartu profil (berat, target, streak), layanan
+/// Tab "Profil": kartu profil (berat, target, streak), layanan
 /// kesehatan nifas, preferensi aplikasi, serta bantuan & keluar akun.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -324,7 +324,7 @@ class _SettingsPageState extends State<SettingsPage>
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 8, 4, 18),
                 child: Text(
-                  'Pengaturan',
+                  'Profil',
                   style: TextStyle(
                     fontSize: 32,
                     fontWeight: FontWeight.w800,

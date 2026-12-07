@@ -44,9 +44,9 @@ class AppNavbar extends StatelessWidget {
       label: 'Workout',
     ),
     (
-      line: 'assets/icons/nav/settings.svg',
-      filled: 'assets/icons/nav/settings_filled.svg',
-      label: 'Setting',
+      line: 'assets/icons/nav/profile.svg',
+      filled: 'assets/icons/nav/profile_filled.svg',
+      label: 'Profil',
     ),
   ];
 
