@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/models/sync_status.dart';
@@ -32,7 +33,7 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
   final _heightController = TextEditingController();
   DateTime _deliveryDate = DateTime.now();
 
-  bool _isLoading = true;
+  bool _isLoading = false;
   bool _isSaving = false;
   String? _loadError;
 
@@ -52,7 +53,14 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     ]) {
       c.addListener(_markEdited);
     }
-    _loadProfile();
+    // Isi langsung dari cache memori (sinkron) supaya halaman terbuka dengan
+    // data yang sudah terisi, lalu segarkan setelah animasi buka selesai.
+    final cached = ApiCacheManager.instance.getCachedSync(_profileCacheKey);
+    if (cached is Map) {
+      _fillForm(Map<String, dynamic>.from(cached));
+      _userEdited = false;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAfterTransition());
     // Ringkasan "Selisih Target" ikut berubah saat angka diketik.
     _targetWeightController.addListener(_refresh);
     _currentWeightController.addListener(_refresh);
@@ -65,6 +73,25 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     _ageController.dispose();
     _heightController.dispose();
     super.dispose();
+  }
+
+  /// Pemuatan data (SQLite + jaringan) ditunda sampai animasi buka halaman
+  /// selesai, agar transisi tetap mulus.
+  void _loadAfterTransition() {
+    if (!mounted) return;
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null || anim.isCompleted) {
+      _loadProfile();
+      return;
+    }
+    void onStatus(AnimationStatus status) {
+      if (status == AnimationStatus.completed) {
+        anim.removeStatusListener(onStatus);
+        if (mounted) _loadProfile();
+      }
+    }
+
+    anim.addStatusListener(onStatus);
   }
 
   void _markEdited() {
@@ -102,10 +129,7 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
   /// Offline-first: isi dari SQLite lokal (atau cache) lebih dulu, lalu
   /// segarkan dari server bila tersedia.
   Future<void> _loadProfile() async {
-    setState(() {
-      _isLoading = true;
-      _loadError = null;
-    });
+    if (_loadError != null) setState(() => _loadError = null);
 
     final user = await AuthService.instance.currentUser;
     final userId = user?.effectiveId;
@@ -322,117 +346,159 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
   @override
   Widget build(BuildContext context) {
     final s = DashboardStyle.of(context);
-    final insets = MediaQuery.paddingOf(context);
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
 
     return AppPageBackground(
-      soft: true,
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        body: Column(
-          children: [
-            _Header(
-              topInset: insets.top,
-              onBack: () => Navigator.pop(context),
-              onInfo: _showInfo,
+        // Tombol simpan melayang di bawah dan TIDAK ikut naik bersama keyboard.
+        resizeToAvoidBottomInset: false,
+        appBar: AppBar(
+          centerTitle: true,
+          title: Text(
+            'Data Kesehatan',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: s.ink,
+              letterSpacing: -0.3,
             ),
-            Expanded(
-              child: _isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(color: AppPalette.rose),
-                    )
-                  : _loadError != null
+          ),
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          elevation: 0,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: s.ink,
+              size: 19,
+            ),
+            onPressed: () => Navigator.pop(context),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Kenapa data ini diperlukan?',
+              icon: Icon(Icons.info_outline_rounded, color: s.ink, size: 22),
+              onPressed: _showInfo,
+            ),
+          ],
+        ),
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: _loadError != null
                   ? _buildErrorState(s)
-                  : Form(
-                      key: _formKey,
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                        children: [
-                          _summaryCard(s),
-                          const SizedBox(height: 14),
-                          _SectionCard(
-                            icon: Icons.balance_rounded,
-                            iconColor: AppPalette.rose,
-                            iconBg: AppPalette.roseSoft,
-                            title: 'Berat & Target Badan',
-                            children: [
-                              _NumberField(
-                                label: 'Target Berat Badan',
-                                badge: 'Goal',
-                                controller: _targetWeightController,
-                                unit: 'Kg',
-                                decimal: true,
-                                validator: (v) => _requiredNumber(
-                                  v,
-                                  min: 30,
-                                  max: 200,
-                                  label: 'Target berat badan',
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              _NumberField(
-                                label: 'Berat Badan Saat Ini',
-                                badge: 'Sekarang',
-                                controller: _currentWeightController,
-                                unit: 'Kg',
-                                decimal: true,
-                                validator: (v) => _requiredNumber(
-                                  v,
-                                  min: 30,
-                                  max: 200,
-                                  label: 'Berat badan',
-                                ),
-                              ),
-                            ],
+                  : GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () => FocusScope.of(context).unfocus(),
+                      child: Form(
+                        key: _formKey,
+                        child: ListView(
+                          physics: const BouncingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            8,
+                            20,
+                            StickyActionBar.height + safeBottom + 12,
                           ),
-                          const SizedBox(height: 14),
-                          _SectionCard(
-                            icon: Icons.person_outline_rounded,
-                            iconColor: AppPalette.sky,
-                            iconBg: AppPalette.skySoft,
-                            title: 'Profil Fisik Bunda',
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: _NumberField(
-                                      label: 'Tinggi Badan',
-                                      labelIcon: Icons.straighten_rounded,
-                                      controller: _heightController,
-                                      unit: 'Cm',
-                                      decimal: true,
-                                      validator: (v) => _requiredNumber(
-                                        v,
-                                        min: 100,
-                                        max: 220,
-                                        label: 'Tinggi badan',
+                          children: [
+                            _summaryCard(s),
+                            const SizedBox(height: 14),
+                            _SectionCard(
+                              icon: Icons.balance_rounded,
+                              iconColor: AppPalette.rose,
+                              iconBg: AppPalette.roseSoft,
+                              title: 'Berat & Target Badan',
+                              children: [
+                                _NumberField(
+                                  label: 'Target Berat Badan',
+                                  badge: 'Goal',
+                                  controller: _targetWeightController,
+                                  unit: 'Kg',
+                                  decimal: true,
+                                  validator: (v) => _requiredNumber(
+                                    v,
+                                    min: 30,
+                                    max: 200,
+                                    label: 'Target berat badan',
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                _NumberField(
+                                  label: 'Berat Badan Saat Ini',
+                                  badge: 'Sekarang',
+                                  controller: _currentWeightController,
+                                  unit: 'Kg',
+                                  decimal: true,
+                                  validator: (v) => _requiredNumber(
+                                    v,
+                                    min: 30,
+                                    max: 200,
+                                    label: 'Berat badan',
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            _SectionCard(
+                              icon: Icons.person_outline_rounded,
+                              iconColor: AppPalette.sky,
+                              iconBg: AppPalette.skySoft,
+                              title: 'Profil Fisik Bunda',
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: _NumberField(
+                                        label: 'Tinggi Badan',
+                                        labelIcon: Icons.straighten_rounded,
+                                        controller: _heightController,
+                                        unit: 'Cm',
+                                        decimal: true,
+                                        validator: (v) => _requiredNumber(
+                                          v,
+                                          min: 100,
+                                          max: 220,
+                                          label: 'Tinggi badan',
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: _NumberField(
-                                      label: 'Umur',
-                                      labelIcon: Icons.schedule_rounded,
-                                      controller: _ageController,
-                                      unit: 'Tahun',
-                                      validator: _requiredAge,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: _NumberField(
+                                        label: 'Umur',
+                                        labelIcon: Icons.schedule_rounded,
+                                        controller: _ageController,
+                                        unit: 'Tahun',
+                                        validator: _requiredAge,
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          _deliveryCard(s),
-                        ],
+                                  ],
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            _deliveryCard(s),
+                            // Ruang setinggi keyboard: isian bisa digulir ke atas
+                            // keyboard tanpa menaikkan tombol simpan.
+                            const KeyboardSpacer(),
+                          ],
+                        ),
                       ),
                     ),
             ),
-            if (!_isLoading && _loadError == null)
-              Padding(
-                padding: EdgeInsets.fromLTRB(20, 8, 20, 16 + insets.bottom),
-                child: _SaveButton(saving: _isSaving, onTap: _saveProfile),
+            if (_loadError == null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: StickyActionBar(
+                  child: _SaveButton(saving: _isSaving, onTap: _saveProfile),
+                ),
               ),
           ],
         ),
@@ -541,9 +607,10 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     );
   }
 
-  /// Kartu "Riwayat Persalinan" dengan garis aksen pink di kiri.
+  /// Kartu "Riwayat Persalinan".
   Widget _deliveryCard(DashboardStyle s) {
     return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       decoration: BoxDecoration(
         color: s.card,
         borderRadius: BorderRadius.circular(22),
@@ -551,113 +618,90 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
           color: s.isDark ? s.hairline : AppPalette.cardBorder,
         ),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 4, color: AppPalette.rose),
-            Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const _IconTile(
+                icon: Icons.calendar_month_outlined,
+                color: AppPalette.rose,
+                bg: AppPalette.roseSoft,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Riwayat Persalinan',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: s.ink,
+                  ),
+                ),
+              ),
+              _Pill(
+                text: _phaseLabel,
+                color: AppPalette.sky,
+                bg: s.isDark
+                    ? AppPalette.sky.withValues(alpha: 0.2)
+                    : AppPalette.skySoft,
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Tanggal Terakhir Melahirkan',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: s.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Material(
+            color: s.isDark ? s.track : const Color(0xFFF6F7FB),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: s.isDark ? s.hairline : const Color(0xFFE8EAF2),
+              ),
+            ),
+            child: InkWell(
+              onTap: () => _selectDate(context),
+              borderRadius: BorderRadius.circular(14),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 16, 16, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        const _IconTile(
-                          icon: Icons.calendar_month_outlined,
-                          color: AppPalette.rose,
-                          bg: AppPalette.roseSoft,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Riwayat Persalinan',
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                              color: s.ink,
-                            ),
-                          ),
-                        ),
-                        _Pill(
-                          text: _phaseLabel,
-                          color: AppPalette.sky,
-                          bg: s.isDark
-                              ? AppPalette.sky.withValues(alpha: 0.2)
-                              : AppPalette.skySoft,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Tanggal Terakhir Melahirkan',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: s.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Material(
-                      color: s.isDark ? s.track : const Color(0xFFF6F7FB),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(
-                          color: s.isDark
-                              ? s.hairline
-                              : const Color(0xFFE8EAF2),
-                        ),
-                      ),
-                      child: InkWell(
-                        onTap: () => _selectDate(context),
-                        borderRadius: BorderRadius.circular(14),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 14,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.event_note_rounded,
-                                size: 19,
-                                color: s.muted,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  DateFormat(
-                                    'd MMMM yyyy',
-                                    'id',
-                                  ).format(_deliveryDate),
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: s.ink,
-                                  ),
-                                ),
-                              ),
-                              Icon(Icons.chevron_right_rounded, color: s.muted),
-                            ],
-                          ),
+                    Icon(Icons.event_note_rounded, size: 19, color: s.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        DateFormat('d MMMM yyyy', 'id').format(_deliveryDate),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: s.ink,
                         ),
                       ),
                     ),
-                    if (_postpartumWeeks > 0) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Minggu ke-$_postpartumWeeks setelah melahirkan',
-                        style: TextStyle(fontSize: 12, color: s.muted),
-                      ),
-                    ],
+                    Icon(Icons.chevron_right_rounded, color: s.muted),
                   ],
                 ),
               ),
             ),
+          ),
+          if (_postpartumWeeks > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Minggu ke-$_postpartumWeeks setelah melahirkan',
+              style: TextStyle(fontSize: 12, color: s.muted),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -691,127 +735,6 @@ class _EditHealthDataPageState extends State<EditHealthDataPage> {
     );
   }
 }
-
-// ── Header ────────────────────────────────────────────────────
-
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.topInset,
-    required this.onBack,
-    required this.onInfo,
-  });
-
-  final double topInset;
-  final VoidCallback onBack;
-  final VoidCallback onInfo;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = DashboardStyle.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, topInset + 14, 16, 6),
-      child: Row(
-        children: [
-          _CircleButton(
-            icon: Icons.chevron_left_rounded,
-            tooltip: 'Kembali',
-            onTap: onBack,
-          ),
-          Expanded(
-            child: Column(
-              children: [
-                Text(
-                  'Data Kesehatan & Fisik',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: s.ink,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: s.isDark
-                        ? AppPalette.rose.withValues(alpha: 0.2)
-                        : AppPalette.roseFaint,
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(
-                      color: AppPalette.rose.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircleAvatar(radius: 3, backgroundColor: AppPalette.rose),
-                      SizedBox(width: 6),
-                      Text(
-                        'Profil Pascasalin',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppPalette.rose,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          _CircleButton(
-            icon: Icons.info_outline_rounded,
-            tooltip: 'Info',
-            onTap: onInfo,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CircleButton extends StatelessWidget {
-  const _CircleButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = DashboardStyle.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: s.card,
-        shape: CircleBorder(
-          side: BorderSide(
-            color: s.isDark ? s.hairline : AppPalette.cardBorder,
-          ),
-        ),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(
-            width: 42,
-            height: 42,
-            child: Icon(icon, size: 22, color: s.ink),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Komponen kecil ────────────────────────────────────────────
 
 class _IconTile extends StatelessWidget {
   const _IconTile({required this.icon, required this.color, required this.bg});
@@ -1121,58 +1044,10 @@ class _SaveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: AppPalette.buttonGradient,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: AppPalette.rose.withValues(alpha: 0.3),
-            blurRadius: 16,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: saving ? null : onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: SizedBox(
-            height: 56,
-            child: Center(
-              child: saving
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2.5,
-                      ),
-                    )
-                  : const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.check_rounded,
-                          color: Colors.white,
-                          size: 21,
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'Simpan Perubahan Data',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-          ),
-        ),
-      ),
+    return AppActionButton(
+      label: 'Simpan Perubahan Data',
+      loading: saving,
+      onPressed: onTap,
     );
   }
 }

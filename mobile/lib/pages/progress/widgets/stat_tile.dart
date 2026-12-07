@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 
 /// Kartu ringkas satu angka (Langkah, Tidur) di halaman Progress: ikon dalam
@@ -76,15 +77,10 @@ class StatTile extends StatelessWidget {
               SizedBox(
                 height: 32,
                 child: loading
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: color,
-                          ),
+                    ? const Shimmer(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: SkeletonBox(width: 72, height: 24, radius: 8),
                         ),
                       )
                     : FittedBox(

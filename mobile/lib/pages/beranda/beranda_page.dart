@@ -58,7 +58,11 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
       _streakData = cachedStreak;
     }
 
-    _refreshAll();
+    // Ditunda sampai frame pertama selesai: provider memanggil notifyListeners
+    // sinkron, dan itu tidak boleh terjadi saat widget masih dirakit.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refreshAll();
+    });
 
     if (!_hasShownWelcomeDialog) {
       _hasShownWelcomeDialog = true;
@@ -302,12 +306,12 @@ class _BerandaPageState extends State<BerandaPage> with WidgetsBindingObserver {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Greeting(postpartumWeek: _postpartumWeek),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           WeeklyActivityCard(
             streakData: _streakData,
             onRefreshStreak: _fetchStreakData,
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 8),
           // Grid metrik mengisi sisa layar sampai tepat di atas navbar.
           Expanded(child: ProgressTodaySection(onTabSelected: _goToTab)),
         ],

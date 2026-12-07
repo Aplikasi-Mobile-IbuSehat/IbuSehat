@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mobile/pages/main_page.dart';
 import 'package:mobile/pages/onboarding/onboarding_page.dart';
@@ -101,13 +102,7 @@ class _AuthPageState extends State<AuthPage> {
 
       case AuthFailure(:final message):
         setState(() => _busy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(message),
-            backgroundColor: Colors.red.shade700,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        CustomToast.show(context, message, isError: true);
         return;
 
       case AuthSuccess():
@@ -143,7 +138,6 @@ class _AuthPageState extends State<AuthPage> {
         textStyle: const TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w500,
-          fontFamily: 'Roboto',
         ),
       ),
       icon: _busy

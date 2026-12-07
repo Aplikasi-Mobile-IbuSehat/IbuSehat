@@ -243,9 +243,9 @@ class _DietPageState extends State<DietPage> with AutomaticKeepAliveClientMixin 
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(
               value: progress,
-              backgroundColor: Colors.white.withValues(alpha: 0.16),
+              backgroundColor: Colors.white.withValues(alpha: 0.28),
               valueColor: const AlwaysStoppedAnimation<Color>(
-                AppPalette.greenSoft,
+                AppPalette.green,
               ),
               minHeight: 7,
             ),

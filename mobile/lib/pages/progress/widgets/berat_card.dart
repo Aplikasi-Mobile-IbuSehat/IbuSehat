@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/pages/settings/edit_health_data_page.dart';
@@ -246,19 +247,7 @@ class _BeratCardState extends State<BeratCard> {
 
   Widget _placeholder(DashboardStyle s) {
     if (_loading) {
-      return const SizedBox(
-        height: 96,
-        child: Center(
-          child: SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              color: DashboardStyle.rose,
-            ),
-          ),
-        ),
-      );
+      return const Shimmer(child: SkeletonBox(height: 96, radius: 16));
     }
     if (_failed) {
       return Row(

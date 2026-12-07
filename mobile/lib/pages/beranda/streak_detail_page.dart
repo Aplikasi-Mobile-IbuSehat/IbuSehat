@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
+import 'package:mobile/widgets/app_action_button.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/models/streak_models.dart';
 import 'package:mobile/pages/beranda/share_achievement_page.dart';
@@ -96,7 +98,6 @@ class _StreakDetailPageState extends State<StreakDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final s = DashboardStyle.of(context);
 
     final insets = MediaQuery.paddingOf(context);
 
@@ -160,11 +161,13 @@ class _StreakDetailPageState extends State<StreakDetailPage> {
                 ),
               ),
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(20, 12, 20, 14 + insets.bottom),
-              child: _ShareButton(onTap: _share, isDark: s.isDark),
-            ),
           ],
+        ),
+        bottomNavigationBar: StickyActionBar(
+          child: AppActionButton(
+            label: 'Bagikan Pencapaian Streak',
+            onPressed: _share,
+          ),
         ),
       ),
     );
@@ -881,13 +884,14 @@ class _CalendarCard extends StatelessWidget {
           if (isLoading)
             SizedBox(
               height: weeks.length * rowHeight,
-              child: const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.5,
-                    color: _pink,
+              child: const Shimmer(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.all(Radius.circular(16)),
+                    ),
                   ),
                 ),
               ),
@@ -1122,55 +1126,3 @@ class _Legend extends StatelessWidget {
 // Tombol bagikan
 // ---------------------------------------------------------------------------
 
-class _ShareButton extends StatelessWidget {
-  const _ShareButton({required this.onTap, required this.isDark});
-
-  final VoidCallback onTap;
-  final bool isDark;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFF27BA4), _pink, Color(0xFFD93A72)],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: _pink.withValues(alpha: 0.35),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(18),
-          child: const SizedBox(
-            height: 56,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.share_rounded, color: Colors.white, size: 20),
-                SizedBox(width: 10),
-                Text(
-                  'Bagikan Pencapaian Streak',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

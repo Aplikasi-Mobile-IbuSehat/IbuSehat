@@ -1,6 +1,6 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:mobile/theme/app_colors.dart';
+import 'package:mobile/theme/page_transitions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum AppThemePreference { system, light, dark }
@@ -68,7 +68,7 @@ class AppThemeController extends ChangeNotifier {
 class AppTheme {
   const AppTheme._();
 
-  static const String defaultFontFamily = 'Roboto';
+  static const String defaultFontFamily = 'Google Sans Flex';
 
   static final ThemeData light = _buildLight();
   static final ThemeData dark = _buildDark();
@@ -76,11 +76,11 @@ class AppTheme {
   static const PageTransitionsTheme _applePageTransitions =
       PageTransitionsTheme(
     builders: {
-      TargetPlatform.android: _GradientCupertinoPageTransitionsBuilder(),
-      TargetPlatform.iOS: _GradientCupertinoPageTransitionsBuilder(),
-      TargetPlatform.windows: _GradientCupertinoPageTransitionsBuilder(),
-      TargetPlatform.macOS: _GradientCupertinoPageTransitionsBuilder(),
-      TargetPlatform.linux: _GradientCupertinoPageTransitionsBuilder(),
+      TargetPlatform.android: SmoothPageTransitionsBuilder(),
+      TargetPlatform.iOS: SmoothPageTransitionsBuilder(),
+      TargetPlatform.windows: SmoothPageTransitionsBuilder(),
+      TargetPlatform.macOS: SmoothPageTransitionsBuilder(),
+      TargetPlatform.linux: SmoothPageTransitionsBuilder(),
     },
   );
 
@@ -257,34 +257,6 @@ class AppTheme {
         displayColor: darkTextPrimary,
       ),
       iconTheme: const IconThemeData(color: darkIcon),
-    );
-  }
-}
-
-class _GradientCupertinoPageTransitionsBuilder
-    extends CupertinoPageTransitionsBuilder {
-  const _GradientCupertinoPageTransitionsBuilder();
-
-  @override
-  Widget buildTransitions<T>(
-    PageRoute<T> route,
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return super.buildTransitions(
-      route,
-      context,
-      animation,
-      secondaryAnimation,
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: AppPalette.backgroundGradient(isDark),
-        ),
-        child: child,
-      ),
     );
   }
 }

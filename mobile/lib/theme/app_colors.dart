@@ -111,12 +111,21 @@ abstract final class AppPalette {
     colors: [Color(0xFF231C3F), Color(0xFF2D2150), Color(0xFF3A1F48)],
   );
 
+  /// Latar halaman mode gelap: satu warna polos yang SAMA di semua halaman
+  /// (sama dengan latar Pengaturan), bukan gradasi ungu.
+  static const LinearGradient darkPageGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [darkBackground, darkBackground],
+  );
+
+  /// Latar semua halaman: terang = [pageGradient], gelap = [darkPageGradient].
   static LinearGradient backgroundGradient(bool isDark) =>
-      isDark ? nightGradient : pageGradient;
+      isDark ? darkPageGradient : pageGradient;
 
   static Color pageTopColor(bool isDark) =>
-      isDark ? nightGradient.colors.first : pageGradient.colors.first;
+      isDark ? darkBackground : pageGradient.colors.first;
 
   static Color pageBottomColor(bool isDark) =>
-      isDark ? nightGradient.colors.last : pageGradient.colors.last;
+      isDark ? darkBackground : pageGradient.colors.last;
 }

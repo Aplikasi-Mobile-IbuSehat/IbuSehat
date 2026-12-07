@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/models/food.dart';
 import 'package:mobile/theme/app_colors.dart';
@@ -201,27 +202,9 @@ class _FoodDetailPageState extends State<FoodDetailPage> {
   }
 
   Widget _buildStickyPillButton() {
-    return SizedBox(
-      height: 54,
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: _saveFood,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: _brandAccent,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          shape: const StadiumBorder(),
-        ),
-        child: const Text(
-          'Simpan ke Catatan Makanan',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.2,
-          ),
-        ),
-      ),
+    return AppActionButton(
+      label: 'Simpan ke Catatan Makanan',
+      onPressed: _saveFood,
     );
   }
 

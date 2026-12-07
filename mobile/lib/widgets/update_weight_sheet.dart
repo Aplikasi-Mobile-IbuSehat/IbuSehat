@@ -2,10 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
+import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/widgets/app_action_button.dart';
 import 'package:mobile/widgets/custom_toast.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
 
-/// Pop-up untuk memperbarui berat badan saat ini. Nilai yang tersimpan
+/// Pop-up untuk memperbarui berat badan saat ini dengan pemilih roda
+/// (wheel picker) seperti pengatur waktu tidur. Nilai yang tersimpan
 /// langsung dipakai kartu Berat di halaman Progres.
 Future<void> showUpdateWeightSheet(BuildContext context) async {
   final message = await showModalBottomSheet<String>(
@@ -25,82 +29,104 @@ class _UpdateWeightSheet extends StatefulWidget {
 }
 
 class _UpdateWeightSheetState extends State<_UpdateWeightSheet> {
-  static const double _min = 30;
-  static const double _max = 200;
-  static const double _step = 0.1;
+  static const int _minKg = 30;
+  static const int _maxKg = 200;
   static final _kg = NumberFormat('#,##0.#', 'id');
 
-  final _controller = TextEditingController();
+  late final FixedExtentScrollController _intController;
+  late final FixedExtentScrollController _decController;
+
+  int _whole = 60; // bagian bulat (kg)
+  int _tenth = 0; // sepersepuluh (0-9)
   double? _previous;
   double? _target;
   bool _loading = true;
   bool _saving = false;
+  bool _touched = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    // Isi langsung dari cache memori (sinkron) agar roda tampil seketika.
+    final cached = ApiCacheManager.instance.getCachedSync('user_health_profile');
+    if (cached is Map) {
+      _apply(cached['weight'], cached['target_weight']);
+      _loading = _previous == null;
+    }
+    _intController = FixedExtentScrollController(initialItem: _whole - _minKg);
+    _decController = FixedExtentScrollController(initialItem: _tenth);
     _load();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _intController.dispose();
+    _decController.dispose();
     super.dispose();
+  }
+
+  void _apply(Object? weight, Object? target) {
+    final w = (weight as num?)?.toDouble();
+    _previous = w;
+    _target = (target as num?)?.toDouble();
+    if (w != null) {
+      final tenths = (w.clamp(_minKg.toDouble(), _maxKg.toDouble()) * 10).round();
+      _whole = tenths ~/ 10;
+      _tenth = tenths % 10;
+    }
   }
 
   Future<void> _load() async {
     try {
       final data = await AuthService.instance.fetchProfile();
       if (!mounted) return;
-      final weight = (data['weight'] as num?)?.toDouble();
       setState(() {
-        _previous = weight;
-        _target = (data['target_weight'] as num?)?.toDouble();
-        _controller.text = _format(weight ?? 60);
+        final beforeWhole = _whole;
+        final beforeTenth = _tenth;
+        _apply(data['weight'], data['target_weight']);
         _loading = false;
+        // Jangan menggeser roda bila Bunda sudah mulai memilih.
+        if (_touched) {
+          _whole = beforeWhole;
+          _tenth = beforeTenth;
+        } else {
+          _jumpWheels();
+        }
       });
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _controller.text = _format(60);
-        _loading = false;
-      });
+      if (mounted) setState(() => _loading = false);
     }
   }
 
-  static String _format(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
-
-  double? get _value => double.tryParse(_controller.text.trim().replaceAll(',', '.'));
-
-  void _nudge(double delta) {
-    final v = ((_value ?? _previous ?? 60) + delta).clamp(_min, _max);
-    setState(() {
-      _controller.text = _format((v * 10).roundToDouble() / 10);
-      _error = null;
-    });
+  void _jumpWheels() {
+    if (_intController.hasClients) _intController.jumpToItem(_whole - _minKg);
+    if (_decController.hasClients) _decController.jumpToItem(_tenth);
   }
+
+  double get _value => _whole + _tenth / 10;
 
   Future<void> _save() async {
     final v = _value;
-    if (v == null || v < _min || v > _max) {
-      setState(() => _error = 'Berat badan harus antara 30–200 kg');
-      return;
-    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final saved = await AuthService.instance.updateWeight((v * 10).roundToDouble() / 10);
+      final saved = await AuthService.instance.updateWeight(
+        (v * 10).roundToDouble() / 10,
+      );
       if (!mounted) return;
       final prev = _previous;
       final change = prev == null || (saved - prev).abs() < 0.05
           ? ''
           : saved < prev
-              ? ' (turun ${_kg.format(prev - saved)} kg)'
-              : ' (naik ${_kg.format(saved - prev)} kg)';
-      Navigator.pop(context, 'Berat badan diperbarui: ${_kg.format(saved)} kg$change');
+          ? ' (turun ${_kg.format(prev - saved)} kg)'
+          : ' (naik ${_kg.format(saved - prev)} kg)';
+      Navigator.pop(
+        context,
+        'Berat badan diperbarui: ${_kg.format(saved)} kg$change',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -110,162 +136,216 @@ class _UpdateWeightSheetState extends State<_UpdateWeightSheet> {
     }
   }
 
+  Widget _wheel({
+    required DashboardStyle s,
+    required FixedExtentScrollController controller,
+    required int count,
+    required int selected,
+    required int Function(int index) labelOf,
+    required ValueChanged<int> onChanged,
+    required double width,
+    bool padTwo = false,
+  }) {
+    return SizedBox(
+      width: width,
+      child: ListWheelScrollView.useDelegate(
+        controller: controller,
+        itemExtent: 48,
+        perspective: 0.004,
+        diameterRatio: 1.4,
+        physics: const FixedExtentScrollPhysics(),
+        onSelectedItemChanged: (i) {
+          HapticFeedback.selectionClick();
+          onChanged(i);
+        },
+        childDelegate: ListWheelChildBuilderDelegate(
+          childCount: count,
+          builder: (context, i) {
+            final isSelected = selected == i;
+            final text = labelOf(i).toString();
+            return Center(
+              child: Text(
+                padTwo ? text.padLeft(2, '0') : text,
+                style: TextStyle(
+                  fontSize: isSelected ? 30 : 22,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w400,
+                  color: isSelected ? DashboardStyle.rose : s.faint,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = DashboardStyle.of(context);
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     final info = [
       if (_previous != null) 'Terakhir ${_kg.format(_previous)} kg',
       if (_target != null) 'Target ${_kg.format(_target)} kg',
     ].join(' · ');
 
-    Widget stepButton(IconData icon, double delta, String tip) => SizedBox(
-          width: 56,
-          height: 56,
-          child: IconButton.filled(
-            onPressed: _loading || _saving ? null : () => _nudge(delta),
-            tooltip: tip,
-            style: IconButton.styleFrom(
-              backgroundColor: DashboardStyle.rose.withValues(alpha: s.isDark ? 0.25 : 0.1),
-              foregroundColor: DashboardStyle.rose,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            ),
-            icon: Icon(icon, size: 26),
-          ),
-        );
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
-      child: Container(
-        decoration: BoxDecoration(
-          color: s.card,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: s.hairline,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
+    return Container(
+      decoration: BoxDecoration(
+        color: s.card,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: s.hairline,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const SizedBox(height: 18),
-                Row(
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: DashboardStyle.rose.withValues(alpha: s.isDark ? 0.25 : 0.1),
-                        borderRadius: BorderRadius.circular(14),
+                    TextButton(
+                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      child: Text(
+                        'Batal',
+                        style: TextStyle(
+                          color: s.muted,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
                       ),
-                      child: const Icon(Icons.monitor_weight_outlined, color: DashboardStyle.rose),
                     ),
-                    const SizedBox(width: 12),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Text(
+                        'Berat Badan',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: s.ink,
+                        ),
+                      ),
+                    ),
+                    // Penyeimbang agar judul tetap di tengah.
+                    const SizedBox(width: 64),
+                  ],
+                ),
+              ),
+              if (info.isNotEmpty)
+                Text(
+                  info,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: s.muted),
+                ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 180,
+                child: _loading
+                    ? const Shimmer(
+                        child: Center(
+                          child: SkeletonBox(width: 200, height: 56, radius: 16),
+                        ),
+                      )
+                    : Stack(
+                        alignment: Alignment.center,
                         children: [
-                          Text(
-                            'Perbarui berat badan',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: s.ink),
+                          Positioned(
+                            left: 40,
+                            right: 40,
+                            child: Container(
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: DashboardStyle.rose.withValues(
+                                  alpha: s.isDark ? 0.18 : 0.08,
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
                           ),
-                          if (info.isNotEmpty)
-                            Text(info, style: TextStyle(fontSize: 13, color: s.muted)),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _wheel(
+                                s: s,
+                                controller: _intController,
+                                count: _maxKg - _minKg + 1,
+                                selected: _whole - _minKg,
+                                labelOf: (i) => _minKg + i,
+                                width: 90,
+                                onChanged: (i) => setState(() {
+                                  _touched = true;
+                                  _error = null;
+                                  _whole = _minKg + i;
+                                }),
+                              ),
+                              Text(
+                                ',',
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                  color: s.ink,
+                                ),
+                              ),
+                              _wheel(
+                                s: s,
+                                controller: _decController,
+                                count: 10,
+                                selected: _tenth,
+                                labelOf: (i) => i,
+                                width: 64,
+                                onChanged: (i) => setState(() {
+                                  _touched = true;
+                                  _error = null;
+                                  _tenth = i;
+                                }),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'kg',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: s.muted,
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-                Row(
-                  children: [
-                    stepButton(Icons.remove_rounded, -_step, 'Kurangi 0,1 kg'),
-                    Expanded(
-                      child: _loading
-                          ? const Center(
-                              child: SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(strokeWidth: 2.5),
-                              ),
-                            )
-                          : Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.baseline,
-                              textBaseline: TextBaseline.alphabetic,
-                              children: [
-                                IntrinsicWidth(
-                                  child: TextField(
-                                    controller: _controller,
-                                    textAlign: TextAlign.center,
-                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                                      LengthLimitingTextInputFormatter(5),
-                                    ],
-                                    onChanged: (_) => setState(() => _error = null),
-                                    onSubmitted: (_) => _save(),
-                                    style: TextStyle(
-                                      fontSize: 44,
-                                      fontWeight: FontWeight.w800,
-                                      color: s.ink,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
-                                    ),
-                                    decoration: const InputDecoration(
-                                      border: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'kg',
-                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: s.muted),
-                                ),
-                              ],
-                            ),
-                    ),
-                    stepButton(Icons.add_rounded, _step, 'Tambah 0,1 kg'),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _error ?? 'Ketuk angka untuk mengetik langsung. Batas 30–200 kg.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: _error != null ? Colors.red.shade600 : s.faint,
-                    fontWeight: _error != null ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                FilledButton(
-                  onPressed: _loading || _saving ? null : _save,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: DashboardStyle.rose,
-                    minimumSize: const Size.fromHeight(54),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    _saving ? 'Menyimpan…' : 'Simpan',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.red.shade600,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ],
-            ),
+              const SizedBox(height: 14),
+              AppActionButton(
+                label: 'Simpan',
+                loadingLabel: 'Menyimpan…',
+                loading: _saving,
+                onPressed: _loading ? null : _save,
+              ),
+            ],
           ),
         ),
       ),

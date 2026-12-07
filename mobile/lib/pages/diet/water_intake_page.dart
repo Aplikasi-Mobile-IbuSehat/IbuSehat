@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:mobile/models/water_intake_model.dart';
@@ -446,9 +447,9 @@ class _WaterIntakePageState extends State<WaterIntakePage> {
                               child: LinearProgressIndicator(
                                 value: _progress,
                                 backgroundColor:
-                                    Colors.white.withValues(alpha: 0.22),
+                                    Colors.white.withValues(alpha: 0.32),
                                 valueColor: const AlwaysStoppedAnimation<Color>(
-                                  Colors.white,
+                                  AppPalette.sky,
                                 ),
                                 minHeight: 7,
                               ),
@@ -749,36 +750,10 @@ class _WaterIntakePageState extends State<WaterIntakePage> {
   }
 
   Widget _buildStickyPillButton() {
-    return SizedBox(
-      height: 54,
-      width: double.infinity,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: _brandAccent,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          shape: const StadiumBorder(),
-        ),
-        onPressed: _isSaving ? null : _save,
-        child: _isSaving
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : const Text(
-                'Simpan Catatan Air',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                  letterSpacing: -0.2,
-                ),
-              ),
-      ),
+    return AppActionButton(
+      label: 'Simpan Catatan Air',
+      loading: _isSaving,
+      onPressed: _save,
     );
   }
 }

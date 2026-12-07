@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:mobile/models/supplement.dart';
 import 'package:mobile/theme/app_colors.dart';
@@ -347,15 +349,7 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
                     child: InkWell(
                       onTap: () {
                         if (!isLogged) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Tambahkan suplemen ke log terlebih dahulu untuk mengatur pengingat.',
-                              ),
-                              behavior: SnackBarBehavior.floating,
-                              duration: Duration(seconds: 3),
-                            ),
-                          );
+                          CustomToast.show(context, 'Tambahkan suplemen ke log terlebih dahulu untuk mengatur pengingat.', duration: Duration(seconds: 3));
                           return;
                         }
                         _showTimePickerSheet(
@@ -585,27 +579,9 @@ class _SupplementDetailPageState extends State<SupplementDetailPage> {
   }
 
   Widget _buildStickyPillButton({required bool isLogged}) {
-    return SizedBox(
-      height: 54,
-      width: double.infinity,
-      child: ElevatedButton(
-        onPressed: _save,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: _brandAccent,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          shape: const StadiumBorder(),
-        ),
-        child: Text(
-          isLogged ? 'Simpan Perubahan' : 'Tambahkan ke Suplemen Saya',
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.2,
-          ),
-        ),
-      ),
+    return AppActionButton(
+      label: isLogged ? 'Simpan Perubahan' : 'Tambahkan ke Suplemen Saya',
+      onPressed: _save,
     );
   }
 

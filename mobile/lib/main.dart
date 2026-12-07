@@ -9,6 +9,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:mobile/loading_screen/loading_screen.dart';
 import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/theme/app_theme.dart';
+import 'package:mobile/utils/nav_timing.dart';
 import 'package:mobile/services/supplement_reminder_service.dart';
 import 'package:mobile/pages/catat_tidur_page.dart';
 import 'package:mobile/pages/riwayat_tidur_page.dart';
@@ -90,6 +91,7 @@ class MyApp extends StatelessWidget {
 
     return MaterialApp(
       navigatorKey: appNavigatorKey,
+      navigatorObservers: [if (!kReleaseMode) NavTimingObserver()],
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import 'package:mobile/providers/progress_provider.dart';
 import 'package:mobile/services/api_cache_manager.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
-import 'package:mobile/widgets/app_avatar_button.dart';
 import 'package:mobile/widgets/app_page_background.dart';
 import 'package:mobile/widgets/app_header_actions.dart';
 
@@ -107,7 +106,9 @@ class _ProgressPageState extends State<ProgressPage> {
               SizedBox(
                 height: 66,
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  // Sama dengan header Diet & Workout: judul di kiri, hanya ikon
+                  // chat di kanan (tanpa lingkaran dan tombol profil).
+                  padding: const EdgeInsets.only(left: 20),
                   child: Row(
                     children: [
                       Expanded(
@@ -121,24 +122,7 @@ class _ProgressPageState extends State<ProgressPage> {
                           ),
                         ),
                       ),
-                      // Tombol chat dalam lingkaran putih.
-                      Container(
-                        decoration: BoxDecoration(
-                          color: s.card,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: s.isDark
-                                ? s.hairline
-                                : const Color(0xFFF1E4EA),
-                          ),
-                        ),
-                        child: AppHeaderActions(
-                          titleColor: s.ink,
-                          padRight: false,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const AppAvatarButton(),
+                      AppHeaderActions(titleColor: s.ink),
                     ],
                   ),
                 ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:mobile/pages/workout/active_workout_page.dart';
 import 'package:mobile/pages/workout/workout_preview_page.dart';
 import 'package:mobile/theme/app_colors.dart';
@@ -407,11 +408,7 @@ class RecommendedSection extends StatelessWidget {
       onTap:
           onTap ??
           () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Video belum tersedia untuk kategori ini'),
-              ),
-            );
+            CustomToast.show(context, 'Video belum tersedia untuk kategori ini');
           },
       child: Container(
         height: 224,

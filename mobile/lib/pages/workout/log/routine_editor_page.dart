@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
 import 'package:mobile/models/workout_log_models.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/pages/workout/log/exercise_media.dart';
@@ -79,6 +80,8 @@ class _RoutineEditorPageState extends State<RoutineEditorPage> {
 
     return Scaffold(
       backgroundColor: s.pageBackground,
+      // Tombol simpan tidak ikut naik saat keyboard terbuka.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: s.pageBackground,
         surfaceTintColor: Colors.transparent,
@@ -96,21 +99,15 @@ class _RoutineEditorPageState extends State<RoutineEditorPage> {
             fontSize: 18,
           ),
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: DashboardStyle.iris,
-              ),
-              child: const Text(
-                'Simpan',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-          ),
-        ],
+      ),
+      // Tombol simpan di slot bawah: toast keluar dari belakangnya.
+      bottomNavigationBar: StickyActionBar(
+        fade: false,
+        child: AppActionButton(
+          label: 'Simpan Rutinitas',
+          loading: _saving,
+          onPressed: _save,
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
@@ -164,6 +161,7 @@ class _RoutineEditorPageState extends State<RoutineEditorPage> {
               ),
             ),
           ),
+          const KeyboardSpacer(),
         ],
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:video_player/video_player.dart';
 import 'dart:async';
 import 'package:mobile/theme/app_colors.dart';
@@ -312,12 +313,7 @@ class _ActiveWorkoutPageState extends State<ActiveWorkoutPage> {
       } catch (e) {
         debugPrint('🔴 Streak save failed: $e');
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Gagal menyimpan streak: $e'),
-              duration: const Duration(seconds: 5),
-            ),
-          );
+          CustomToast.show(context, 'Gagal menyimpan streak: $e', duration: const Duration(seconds: 5));
         }
       }
     }

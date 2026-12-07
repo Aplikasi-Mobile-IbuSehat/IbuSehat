@@ -1,177 +1,164 @@
 import 'package:flutter/material.dart';
 import 'package:mobile/theme/app_colors.dart';
-import 'package:mobile/pages/main_page.dart';
 
-class ToastData {
-  final String message;
-  final bool isError;
-  final DateTime timestamp; // Untuk memastikan update selalu ter-trigger meskipun pesan sama
-
-  ToastData({
-    required this.message,
-    this.isError = false,
-  }) : timestamp = DateTime.now();
-}
-
+/// Notifikasi singkat bergaya IbuSehat untuk seluruh aplikasi.
+///
+/// Dipasang lewat [ScaffoldMessenger], sehingga perilakunya sama dengan
+/// SnackBar bawaan Flutter yang tepat untuk UX:
+///  - terlukis DI BELAKANG `bottomNavigationBar`/`persistentFooterButtons`
+///    (navbar melayang, kolom input) dan keluar-masuk dari belakangnya,
+///    bukan menimpa di depannya;
+///  - berhenti di atas bar bawah dan tombol aksi melayang, bukan menutupinya;
+///  - ikut naik bila keyboard terbuka.
+///
+/// Letakkan kolom/tombol bawah halaman pada `bottomNavigationBar` Scaffold
+/// supaya toast otomatis muncul dari belakangnya.
 class CustomToast {
-  static OverlayEntry? _currentEntry;
-  static final ValueNotifier<ToastData?> toastNotifier = ValueNotifier(null);
+  CustomToast._();
 
-  static void show(BuildContext context, String message, {bool isError = false}) {
-    // Cek apakah MainPage ada di ancestor widget tree, atau context ini sendiri adalah MainPage
-    final hasMainPageAncestor = context.widget is MainPage || 
-                                context.findAncestorWidgetOfExactType<MainPage>() != null;
+  static const Duration _defaultDuration = Duration(milliseconds: 2800);
 
-    if (hasMainPageAncestor) {
-      // Jika di dalam MainPage, kirim data via notifier agar MainPage yang menampilkan di belakang navbar
-      toastNotifier.value = ToastData(message: message, isError: isError);
-    } else {
-      // Jika di luar MainPage (misal ChatbotPage), tampilkan via Overlay
-      _currentEntry?.remove();
-      _currentEntry = null;
+  /// Tampilkan toast. Toast sebelumnya diganti.
+  static void show(
+    BuildContext context,
+    String message, {
+    bool isError = false,
+    Duration duration = _defaultDuration,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    showOn(
+      messenger,
+      message,
+      isError: isError,
+      duration: duration,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    );
+  }
 
-      final overlay = Overlay.of(context);
-      
-      late OverlayEntry overlayEntry;
-      overlayEntry = OverlayEntry(
-        builder: (context) => Positioned(
-          bottom: 97, // Tampil mengambang di atas area navbar
-          left: 20,
-          right: 20,
-          child: Material(
-            color: Colors.transparent,
-            child: CustomToastWidget(
-              message: message,
-              isError: isError,
-              onDismissed: () {
-                if (_currentEntry == overlayEntry) {
-                  _currentEntry?.remove();
-                  _currentEntry = null;
-                }
-              },
-            ),
+  /// Sama seperti [show] untuk pemanggil yang menyimpan `ScaffoldMessenger`
+  /// sebelum menutup halaman.
+  static void showOn(
+    ScaffoldMessengerState messenger,
+    String message, {
+    bool isError = false,
+    Duration duration = _defaultDuration,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          padding: EdgeInsets.zero,
+          margin: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+          duration: duration,
+          content: CustomToastWidget(
+            message: message,
+            isError: isError,
+            actionLabel: actionLabel,
+            onAction: onAction == null
+                ? null
+                : () {
+                    messenger.hideCurrentSnackBar();
+                    onAction();
+                  },
           ),
         ),
       );
-
-      _currentEntry = overlayEntry;
-      overlay.insert(overlayEntry);
-    }
   }
 }
 
-class CustomToastWidget extends StatefulWidget {
-  final String message;
-  final bool isError;
-  final VoidCallback onDismissed;
-
+/// Tampilan kartu toast (tanpa animasi; animasi masuk/keluar dari SnackBar).
+class CustomToastWidget extends StatelessWidget {
   const CustomToastWidget({
     super.key,
     required this.message,
     this.isError = false,
-    required this.onDismissed,
+    this.actionLabel,
+    this.onAction,
   });
 
-  @override
-  State<CustomToastWidget> createState() => _CustomToastWidgetState();
-}
-
-class _CustomToastWidgetState extends State<CustomToastWidget> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 350),
-      reverseDuration: const Duration(milliseconds: 300),
-    );
-    _animation = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-
-    _controller.forward();
-
-    // Auto dismiss setelah 2.5 detik
-    Future.delayed(const Duration(milliseconds: 2500), () {
-      if (mounted) {
-        _controller.reverse().then((_) {
-          widget.onDismissed();
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final String message;
+  final bool isError;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    // Warna dasar mengikuti tema, dengan slight alpha
-    Color bgColor = (isDark ? darkSurface : lightSurface).withValues(alpha: 0.9);
-    
-    // Jika error, gunakan warna merah sebagai background
-    if (widget.isError) {
-      bgColor = const Color(0xFFD64545).withValues(alpha: 0.9);
-    }
 
-    final textColor = widget.isError 
-        ? Colors.white 
+    final bg = isError
+        ? const Color(0xFFD64545)
+        : (isDark ? darkSurface : lightSurface);
+    final fg = isError
+        ? Colors.white
         : (isDark ? darkTextPrimary : lightTextPrimary);
+    final border = isError
+        ? const Color(0xFFD64545)
+        : (isDark ? darkBorder : AppPalette.cardBorder);
 
-    return FadeTransition(
-      opacity: _animation,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 1.5), // Animasi muncul dari bawah
-          end: Offset.zero,
-        ).animate(CurvedAnimation(
-          parent: _controller,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        )),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: widget.isError 
-                  ? Colors.redAccent.withValues(alpha: 0.5)
-                  : (isDark ? Colors.white : Colors.black).withValues(alpha: 0.05),
-              width: 1,
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isError
+                ? Icons.error_outline_rounded
+                : Icons.check_circle_outline_rounded,
+            color: isError ? Colors.white : AppPalette.rose,
+            size: 19,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: fg,
+                fontWeight: FontWeight.w600,
+                fontSize: 13.5,
+                height: 1.3,
+                letterSpacing: -0.1,
+              ),
             ),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              if (widget.isError) ...[
-                const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: onAction,
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
                 child: Text(
-                  widget.message,
+                  actionLabel!,
                   style: TextStyle(
-                    color: textColor,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    letterSpacing: -0.2,
+                    color: isError ? Colors.white : AppPalette.rose,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
+            ),
+          ],
+        ],
       ),
     );
   }

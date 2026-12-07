@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:image_gallery_saver_plus/image_gallery_saver_plus.dart';
@@ -13,7 +15,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:mobile/theme/app_colors.dart';
 
 const _kPrimary = Color(0xFF8B5CF6);
-const _kSecondary = Color(0xFF8B5CF6);
 const _kAccent = Color(0xFF7C5CE6);
 
 const _kShareCardWidth = 360.0;
@@ -100,14 +101,7 @@ class _ShareAchievementPageState extends State<ShareAchievementPage> {
 
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? Colors.red.shade700 : null,
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    CustomToast.show(context, message, isError: isError, duration: const Duration(seconds: 2));
   }
 
   Future<void> _saveToGallery() async {
@@ -378,64 +372,10 @@ class _ShareAchievementPageState extends State<ShareAchievementPage> {
   }
 
   Widget _buildSaveButton() {
-    return SizedBox(
-      width: double.infinity,
-      height: 56,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [_kPrimary, _kSecondary],
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-          ),
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: _kPrimary.withValues(alpha: 0.32),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          child: InkWell(
-            onTap: _isProcessing ? null : _saveToGallery,
-            borderRadius: BorderRadius.circular(18),
-            child: Center(
-              child: _isProcessing
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.download_rounded,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'Simpan ke Galeri',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-          ),
-        ),
-      ),
+    return AppActionButton(
+      label: 'Simpan ke Galeri',
+      loading: _isProcessing,
+      onPressed: _saveToGallery,
     );
   }
 }

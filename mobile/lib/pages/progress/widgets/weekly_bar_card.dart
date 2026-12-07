@@ -186,96 +186,112 @@ class _WeeklyActivityCardState extends State<WeeklyActivityCard> {
           const SizedBox(height: 4),
           // Grafik mengisi sisa tinggi kartu (kartu mengisi sisa layar).
           Expanded(
-            child: days.isEmpty
-                ? Center(
-                    child: Text(
-                      'Belum ada data 7 hari terakhir.',
-                      style: TextStyle(fontSize: 12.5, color: s.muted),
-                    ),
-                  )
-                : BarChart(
-                    BarChartData(
-                      alignment: BarChartAlignment.spaceAround,
-                      maxY: maxY,
-                      minY: 0,
-                      gridData: const FlGridData(show: false),
-                      borderData: FlBorderData(show: false),
-                      barTouchData: BarTouchData(
-                        touchTooltipData: BarTouchTooltipData(
-                          getTooltipColor: (_) => DashboardStyle.streakSurface,
-                          getTooltipItem: (group, groupIndex, rod, rodIndex) =>
-                              BarTooltipItem(
-                                '${_number.format(rod.toY)} ${data.unit}',
-                                const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.expand,
+                children: [...previous, ?current],
+              ),
+              child: KeyedSubtree(
+                key: ValueKey(_metric),
+                child: days.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Belum ada data 7 hari terakhir.',
+                          style: TextStyle(fontSize: 12.5, color: s.muted),
                         ),
-                      ),
-                      extraLinesData: ExtraLinesData(
-                        horizontalLines: [
-                          HorizontalLine(
-                            y: data.target.toDouble(),
-                            color: s.faint,
-                            strokeWidth: 1.2,
-                            dashArray: const [2, 3],
-                          ),
-                        ],
-                      ),
-                      titlesData: FlTitlesData(
-                        leftTitles: const AxisTitles(),
-                        rightTitles: const AxisTitles(),
-                        topTitles: const AxisTitles(),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 24,
-                            getTitlesWidget: (value, meta) {
-                              final i = value.toInt();
-                              if (i < 0 || i >= days.length) {
-                                return const SizedBox.shrink();
-                              }
-                              final isToday = i == days.length - 1;
-                              return SideTitleWidget(
-                                meta: meta,
-                                space: 8,
-                                child: Text(
-                                  _dayLetter(days.length - 1 - i),
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: isToday
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                    color: isToday ? s.ink : s.muted,
+                      )
+                    : BarChart(
+                        BarChartData(
+                          alignment: BarChartAlignment.spaceAround,
+                          maxY: maxY,
+                          minY: 0,
+                          gridData: const FlGridData(show: false),
+                          borderData: FlBorderData(show: false),
+                          barTouchData: BarTouchData(
+                            touchTooltipData: BarTouchTooltipData(
+                              getTooltipColor: (_) =>
+                                  DashboardStyle.streakSurface,
+                              getTooltipItem:
+                                  (
+                                    group,
+                                    groupIndex,
+                                    rod,
+                                    rodIndex,
+                                  ) => BarTooltipItem(
+                                    '${_number.format(rod.toY)} ${data.unit}',
+                                    const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
+                            ),
                           ),
-                        ),
-                      ),
-                      barGroups: [
-                        for (var i = 0; i < days.length; i++)
-                          BarChartGroupData(
-                            x: i,
-                            barRods: [
-                              BarChartRodData(
-                                toY: days[i].amount.toDouble(),
-                                width: 16,
-                                color:
-                                    data.target > 0 &&
-                                        days[i].amount >= data.target
-                                    ? _blue
-                                    : _pink,
-                                borderRadius: BorderRadius.circular(8),
+                          extraLinesData: ExtraLinesData(
+                            horizontalLines: [
+                              HorizontalLine(
+                                y: data.target.toDouble(),
+                                color: s.faint,
+                                strokeWidth: 1.2,
+                                dashArray: const [2, 3],
                               ),
                             ],
                           ),
-                      ],
-                    ),
-                  ),
+                          titlesData: FlTitlesData(
+                            leftTitles: const AxisTitles(),
+                            rightTitles: const AxisTitles(),
+                            topTitles: const AxisTitles(),
+                            bottomTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: 24,
+                                getTitlesWidget: (value, meta) {
+                                  final i = value.toInt();
+                                  if (i < 0 || i >= days.length) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final isToday = i == days.length - 1;
+                                  return SideTitleWidget(
+                                    meta: meta,
+                                    space: 8,
+                                    child: Text(
+                                      _dayLetter(days.length - 1 - i),
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: isToday
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: isToday ? s.ink : s.muted,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                          barGroups: [
+                            for (var i = 0; i < days.length; i++)
+                              BarChartGroupData(
+                                x: i,
+                                barRods: [
+                                  BarChartRodData(
+                                    toY: days[i].amount.toDouble(),
+                                    width: 16,
+                                    color:
+                                        data.target > 0 &&
+                                            days[i].amount >= data.target
+                                        ? _blue
+                                        : _pink,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                      ),
+              ),
+            ),
           ),
           const SizedBox(height: 10),
           Divider(
@@ -332,32 +348,35 @@ class _Tabs extends StatelessWidget {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onChanged(m),
+                  // Warna dasar tetap sama (hanya alfa yang beranimasi) agar tidak
+                  // ada kilatan gelap akibat interpolasi dari "transparent",
+                  // dan bobot huruf tetap supaya lebar teks tidak melompat.
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
+                    duration: const Duration(milliseconds: 160),
+                    curve: Curves.easeOut,
                     padding: const EdgeInsets.symmetric(vertical: 7),
                     decoration: BoxDecoration(
-                      color: m == value ? s.card : Colors.transparent,
+                      color: s.card.withValues(alpha: m == value ? 1 : 0),
                       borderRadius: BorderRadius.circular(11),
-                      boxShadow: m == value
-                          ? [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.06),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ]
-                          : null,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: m == value ? 0.06 : 0,
+                          ),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
-                    child: Text(
-                      _labels[m]!,
+                    child: AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 160),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: m == value
-                            ? FontWeight.w800
-                            : FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: m == value ? AppPalette.rose : s.muted,
                       ),
+                      child: Text(_labels[m]!),
                     ),
                   ),
                 ),

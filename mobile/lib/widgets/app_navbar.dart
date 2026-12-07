@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:mobile/theme/app_colors.dart';
 
+/// Navigasi bawah melayang gaya Instagram: pil lebar, rendah, hanya ikon.
+/// Tab aktif memakai ikon terisi (filled); tab lain ikon garis lembut.
+///
+/// Dipasang sebagai `bottomNavigationBar` Scaffold: area di sekitar pil
+/// transparan, jadi isi halaman terlihat di sisinya, dan toast keluar-masuk
+/// dari belakang pil ini.
 class AppNavbar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -11,127 +18,168 @@ class AppNavbar extends StatelessWidget {
     required this.onTap,
   });
 
+  static const double _barHeight = 56;
+  static const double _sideMargin = 18;
+  static const double _bottomMargin = 4;
+
+  static const List<({String line, String filled, String label})> _items = [
+    (
+      line: 'assets/icons/nav/home.svg',
+      filled: 'assets/icons/nav/home_filled.svg',
+      label: 'Beranda',
+    ),
+    (
+      line: 'assets/icons/nav/chart.svg',
+      filled: 'assets/icons/nav/chart_filled.svg',
+      label: 'Progress',
+    ),
+    (
+      line: 'assets/icons/nav/utensils.svg',
+      filled: 'assets/icons/nav/utensils_filled.svg',
+      label: 'Diet',
+    ),
+    (
+      line: 'assets/icons/nav/dumbbell.svg',
+      filled: 'assets/icons/nav/dumbbell_filled.svg',
+      label: 'Workout',
+    ),
+    (
+      line: 'assets/icons/nav/settings.svg',
+      filled: 'assets/icons/nav/settings_filled.svg',
+      label: 'Setting',
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = isDark ? darkBorder : lightBorder;
-    final surfaceColor = isDark ? darkSurface : lightSurface;
+    final surface = isDark ? darkSurface : lightSurface;
+    final border = isDark ? darkBorder : AppPalette.cardBorder;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(22),
-          topRight: Radius.circular(22),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          _sideMargin,
+          4,
+          _sideMargin,
+          _bottomMargin,
         ),
-        border: Border(
-          top: BorderSide(color: borderColor, width: 0.8),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        child: Container(
+          height: _barHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(_barHeight / 2),
+            border: Border.all(color: border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.40 : 0.10),
+                blurRadius: 22,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _navItem(
-                context,
-                0,
-                Icons.home_rounded,
-                Icons.home_outlined,
-                'Beranda',
-              ),
-              _navItem(
-                context,
-                1,
-                Icons.bar_chart_rounded,
-                Icons.bar_chart_outlined,
-                'Progress',
-              ),
-              _navItem(
-                context,
-                2,
-                Icons.restaurant_menu_rounded,
-                Icons.restaurant_menu_outlined,
-                'Diet',
-              ),
-              _navItem(
-                context,
-                3,
-                Icons.fitness_center_rounded,
-                Icons.fitness_center_outlined,
-                'Workout',
-              ),
-              _navItem(
-                context,
-                4,
-                Icons.settings_rounded,
-                Icons.settings_outlined,
-                'Setting',
-              ),
+              for (int i = 0; i < _items.length; i++)
+                Expanded(
+                  child: _NavIcon(
+                    line: _items[i].line,
+                    filled: _items[i].filled,
+                    label: _items[i].label,
+                    active: currentIndex == i,
+                    isDark: isDark,
+                    onTap: () => onTap(i),
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _navItem(
-    BuildContext context,
-    int index,
-    IconData activeIcon,
-    IconData inactiveIcon,
-    String label,
-  ) {
-    final bool isActive = currentIndex == index;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final inactiveColor = isDark ? darkTextSecondary : lightTextSecondary;
+class _NavIcon extends StatelessWidget {
+  const _NavIcon({
+    required this.line,
+    required this.filled,
+    required this.label,
+    required this.active,
+    required this.isDark,
+    required this.onTap,
+  });
 
-    return GestureDetector(
-      onTap: () => onTap(index),
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        // Tinggi total sama seperti sebelumnya (ikon 24 + padding 8 atas-bawah
-        // = sorotan 30 + padding 5).
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Tab aktif: ikon pink di atas sorotan pink lembut.
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeInOut,
-              width: 46,
-              height: 30,
-              decoration: BoxDecoration(
-                color: isActive
-                    ? (isDark
-                          ? AppPalette.rose.withValues(alpha: 0.22)
-                          : AppPalette.roseSoft)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                isActive ? activeIcon : inactiveIcon,
-                color: isActive ? AppPalette.rose : inactiveColor,
-                size: 22,
-              ),
+  final String line;
+  final String filled;
+  final String label;
+  final bool active;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  static const Duration _fade = Duration(milliseconds: 140);
+
+  @override
+  Widget build(BuildContext context) {
+    final inactive = isDark ? darkTextSecondary : lightTextSecondary;
+    // Warna sorotan selalu sama; hanya opasitasnya yang beranimasi, supaya
+    // tidak ada "kedip" akibat interpolasi dari transparan hitam.
+    final highlight = isDark
+        ? AppPalette.rose.withValues(alpha: 0.22)
+        : AppPalette.roseSoft;
+
+    return Semantics(
+      button: true,
+      selected: active,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Center(
+          child: SizedBox(
+            width: 60,
+            height: 40,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                AnimatedOpacity(
+                  duration: _fade,
+                  opacity: active ? 1 : 0,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: highlight,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                // Kedua varian selalu ada di pohon widget (sudah dimuat),
+                // hanya ditukar lewat opasitas: tidak ada jeda muat ikon.
+                AnimatedOpacity(
+                  duration: _fade,
+                  opacity: active ? 0 : 1,
+                  child: _icon(line, inactive),
+                ),
+                AnimatedOpacity(
+                  duration: _fade,
+                  opacity: active ? 1 : 0,
+                  child: _icon(filled, AppPalette.rose),
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 200),
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: isActive ? AppPalette.rose : inactiveColor,
-                letterSpacing: -0.2,
-              ),
-              child: Text(label),
-            ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _icon(String asset, Color color) {
+    return SvgPicture.asset(
+      asset,
+      width: 25,
+      height: 25,
+      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
     );
   }
 }

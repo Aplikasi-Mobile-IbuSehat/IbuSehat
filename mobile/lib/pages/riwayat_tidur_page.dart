@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/models/sleep_history_item.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/pages/catat_tidur_page.dart';
 import 'package:mobile/pages/sleep/widgets/hasil_skor_tidur_dialog.dart';
+import 'package:mobile/services/api_cache_manager.dart';
+import 'package:mobile/services/prefetch_service.dart';
 import 'package:mobile/services/sleep_service.dart';
 import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/widgets/app_page_background.dart';
@@ -42,32 +46,46 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
   @override
   void initState() {
     super.initState();
-    _loadHistory();
+    final cached = ApiCacheManager.instance.getCachedSync(
+      Prefetch.sleepHistoryWeekKey,
+    );
+    var hasCache = false;
+    if (cached is List && cached.isNotEmpty) {
+      _items = List<SleepHistoryItem>.from(cached);
+      _loading = false;
+      hasCache = true;
+    }
+    _loadHistory(silent: hasCache);
   }
 
-  Future<void> _loadHistory() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _loadHistory({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
 
     try {
       final items = await _sleepService.fetchHistory(
         period: _period == _Period.week ? 'weekly' : 'all',
       );
+      if (_period == _Period.week) {
+        ApiCacheManager.instance.set(Prefetch.sleepHistoryWeekKey, items);
+      }
       if (!mounted) return;
       setState(() {
         _items = items;
         _loading = false;
       });
     } on SleepServiceException catch (e) {
-      if (!mounted) return;
+      if (!mounted || (silent && _items.isNotEmpty)) return;
       setState(() {
         _error = e.message;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || (silent && _items.isNotEmpty)) return;
       setState(() {
         _error = 'Gagal memuat riwayat tidur';
         _loading = false;
@@ -124,19 +142,11 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
 
   void _toggleDeleteMode() {
     setState(() => _deleteMode = !_deleteMode);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            _deleteMode
-                ? 'Ketuk riwayat untuk menghapus'
-                : 'Mode hapus dimatikan',
-          ),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    CustomToast.show(
+      context,
+      _deleteMode ? 'Ketuk riwayat untuk menghapus' : 'Mode hapus dimatikan',
+      duration: const Duration(seconds: 2),
+    );
   }
 
   Future<void> _pickMood() async {
@@ -265,30 +275,15 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
         _deletingId = null;
         _deleteMode = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Riwayat tidur dihapus',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      );
+      CustomToast.show(context, 'Riwayat tidur dihapus');
     } on SleepServiceException catch (e) {
       if (!mounted) return;
       setState(() => _deletingId = null);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      CustomToast.show(context, e.message, isError: true);
     } catch (_) {
       if (!mounted) return;
       setState(() => _deletingId = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gagal menghapus riwayat tidur')),
-      );
+      CustomToast.show(context, 'Gagal menghapus riwayat tidur', isError: true);
     }
   }
 
@@ -302,9 +297,7 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
 
   Future<void> _openDetail(int logId) async {
     if (logId <= 0) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Data riwayat tidak valid')));
+      CustomToast.show(context, 'Data riwayat tidak valid', isError: true);
       return;
     }
 
@@ -338,18 +331,14 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
         Navigator.of(loadingContext!).pop();
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      CustomToast.show(context, e.message, isError: true);
     } catch (e, st) {
       debugPrint('RiwayatTidurPage._openDetail: $e\n$st');
       if (loadingContext?.mounted ?? false) {
         Navigator.of(loadingContext!).pop();
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gagal memuat detail tidur')),
-      );
+      CustomToast.show(context, 'Gagal memuat detail tidur', isError: true);
     }
   }
 
@@ -470,8 +459,9 @@ class _RiwayatTidurPageState extends State<RiwayatTidurPage> {
 
   Widget _buildBody(DashboardStyle s) {
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppPalette.rose),
+      return const SingleChildScrollView(
+        physics: NeverScrollableScrollPhysics(),
+        child: SkeletonList(itemCount: 6, itemHeight: 88),
       );
     }
 

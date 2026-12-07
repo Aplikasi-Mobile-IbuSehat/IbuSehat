@@ -1,20 +1,29 @@
-import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:mobile/models/sleep_today_model.dart';
 import 'package:mobile/models/sleep_weekly_summary_model.dart';
+import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/pages/catat_tidur_page.dart';
 import 'package:mobile/pages/riwayat_tidur_page.dart';
 import 'package:mobile/pages/sleep/widgets/hasil_skor_tidur_dialog.dart';
 import 'package:mobile/pages/sleep/widgets/sleep_dashboard_skeleton.dart';
 import 'package:mobile/services/sleep_service.dart';
 import 'package:mobile/theme/app_colors.dart';
+import 'package:mobile/widgets/app_action_button.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 
-const _kPrimary = Color(0xFF7C5CE6);
-const _kGrey = Color(0xFF9CA3AF);
-const _kGreen = Color(0xFF22A45D);
-const _kToggleBg = Color(0xFFF1EDFA);
+const _rose = AppPalette.rose;
+const _green = AppPalette.green;
 
+/// Target tidur per malam (jam) untuk garis target di grafik.
+const double _targetHours = 7;
+
+/// Tinggi isi terkecil (skor + tiga kartu + ringkasan mingguan). Di layar
+/// yang lebih pendek halaman boleh tergulir agar tidak ada yang terpotong.
+const double _minContentHeight = 560;
+
+/// "Pelacakan Tidur": satu layar tanpa gulir — skor, tiga angka ringkas, dan
+/// ringkasan durasi mingguan yang mengisi sisa ruang.
 class SleepDashboardPage extends StatefulWidget {
   const SleepDashboardPage({super.key});
 
@@ -63,19 +72,13 @@ class _SleepDashboardPageState extends State<SleepDashboardPage> {
     } on SleepServiceException catch (e) {
       if (!mounted) return;
       setState(() => _loadError = e.message);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      CustomToast.show(context, e.message, isError: true);
     } catch (_) {
       if (!mounted) return;
       setState(() => _loadError = 'Gagal memuat data. Coba lagi.');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gagal memuat data. Coba lagi.')),
-      );
+      CustomToast.show(context, 'Gagal memuat data. Coba lagi.', isError: true);
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -84,125 +87,49 @@ class _SleepDashboardPageState extends State<SleepDashboardPage> {
       context,
       MaterialPageRoute(builder: (context) => const CatatTidurPage()),
     );
-    if (saved == true && mounted) {
-      await _fetchData();
-    }
+    if (saved == true && mounted) await _fetchData();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final border = isDark ? darkBorder : const Color(0xFFEEEEEE);
-    final surface = isDark ? darkSurface : lightSurface;
+  void _openRiwayat() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (context) => const RiwayatTidurPage()),
+    );
+  }
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          onPressed: () => Navigator.pop(context),
-          icon: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: textPrimary),
-        ),
-        title: Text(
-          'Pelacakan Tidur',
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: textPrimary,
-          ),
-        ),
-        centerTitle: true,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: border),
-        ),
+  void _showInfo() {
+    final s = DashboardStyle.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: s.card,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-            child: Center(child: _buildPeriodToggle(isDark)),
-          ),
-          Expanded(
-            child: _buildBody(),
-          ),
-        ],
-      ),
-      bottomNavigationBar: Container(
-        color: Colors.transparent,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-            child: FilledButton(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (context) => const RiwayatTidurPage(),
-                  ),
-                );
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: _kPrimary,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(double.infinity, 52),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Tentang skor tidur',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: s.ink,
                 ),
-                elevation: 0,
               ),
-              child: const Text(
-                'Lihat Riwayat',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              const SizedBox(height: 8),
+              Text(
+                'Skor 0–100 dihitung dari durasi tidur, jam tidur dan bangun, '
+                'jumlah terbangun di malam hari, serta suasana hati. Target '
+                'tidur dewasa sekitar 7–8 jam per malam; selisih dari target '
+                'dihitung sebagai utang tidur.',
+                style: TextStyle(fontSize: 14, height: 1.5, color: s.muted),
               ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPeriodToggle(bool isDark) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? darkBorder : _kToggleBg,
-        borderRadius: BorderRadius.circular(30),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildToggleButton('Hari Ini', 'hari'),
-          _buildToggleButton('Minggu Ini', 'minggu'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildToggleButton(String label, String value) {
-    final isActive = _selectedPeriod == value;
-    return GestureDetector(
-      onTap: () {
-        if (_selectedPeriod == value) return;
-        setState(() => _selectedPeriod = value);
-        _fetchData();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-        decoration: BoxDecoration(
-          color: isActive ? _kPrimary : Colors.transparent,
-          borderRadius: BorderRadius.circular(30),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isActive ? Colors.white : _kGrey,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
+            ],
           ),
         ),
       ),
@@ -224,9 +151,7 @@ class _SleepDashboardPageState extends State<SleepDashboardPage> {
         loadingContext = dialogContext;
         return const PopScope(
           canPop: false,
-          child: Center(
-            child: CircularProgressIndicator(color: _kPrimary),
-          ),
+          child: Center(child: CircularProgressIndicator(color: _rose)),
         );
       },
     );
@@ -244,379 +169,482 @@ class _SleepDashboardPageState extends State<SleepDashboardPage> {
         Navigator.of(loadingContext!).pop();
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      CustomToast.show(context, e.message, isError: true);
     } catch (e, st) {
       debugPrint('SleepDashboardPage._openTodayDetail: $e\n$st');
       if (loadingContext?.mounted ?? false) {
         Navigator.of(loadingContext!).pop();
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gagal memuat detail tidur')),
-      );
+      CustomToast.show(context, 'Gagal memuat detail tidur', isError: true);
     }
   }
 
-  Widget _buildBody() {
-    if (_isLoading) {
-      return const SleepDashboardSkeleton();
-    }
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _Header(onBack: () => Navigator.pop(context), onInfo: _showInfo),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: _PeriodTabs(
+                value: _selectedPeriod,
+                onChanged: (value) {
+                  if (_selectedPeriod == value) return;
+                  setState(() => _selectedPeriod = value);
+                  _fetchData();
+                },
+              ),
+            ),
+            Expanded(child: _buildBody(s)),
+          ],
+        ),
+      ),
+      bottomNavigationBar: StickyActionBar(
+        fade: false,
+        child: Row(
+          children: [
+            _AddButton(onTap: _openCatatTidur),
+            const SizedBox(width: 12),
+            Expanded(
+              child: AppActionButton(
+                label: 'Lihat Riwayat Tidur Lengkap  ›',
+                onPressed: _openRiwayat,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(DashboardStyle s) {
+    if (_isLoading) return const SleepDashboardSkeleton();
 
     if (_loadError != null && _mingguIniData == null && _hariIniData == null) {
-      return _ErrorView(
-        message: _loadError!,
-        onRetry: _fetchData,
-      );
+      return _ErrorView(message: _loadError!, onRetry: _fetchData);
     }
 
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 250),
-      switchInCurve: Curves.easeInOut,
-      switchOutCurve: Curves.easeInOut,
-      child: _selectedPeriod == 'hari'
-          ? _HariIniContent(
-              key: const ValueKey('hari'),
-              today: _hariIniData,
-              weekly: _mingguIniData,
-              onCatatSekarang: _openCatatTidur,
-              onLihatDetail: _openTodayDetail,
-            )
-          : _MingguIniContent(
-              key: const ValueKey('minggu'),
-              weekly: _mingguIniData,
-              onCatatSekarang: _openCatatTidur,
-            ),
+    final isToday = _selectedPeriod == 'hari';
+    final weekly = _mingguIniData;
+
+    // Kartu skor + tiga angka: data hari ini atau rata-rata minggu ini.
+    Widget top;
+    if (isToday) {
+      final today = _hariIniData;
+      if (today?.hasData ?? false) {
+        top = _ScoreAndStats(
+          title: 'SKOR TIDUR HARI INI',
+          score: today!.score ?? 0,
+          category: today.category,
+          durationLabel: 'Durasi Tidur',
+          duration: today.sleepDuration,
+          sleepTime: today.sleepTime,
+          wakeTime: today.wakeTime,
+          onTapScore: _openTodayDetail,
+        );
+      } else {
+        top = _EmptyCard(
+          message: 'Belum ada data tidur hari ini',
+          onCatat: _openCatatTidur,
+        );
+      }
+    } else {
+      if (weekly?.hasData ?? false) {
+        top = _ScoreAndStats(
+          title: 'RATA-RATA SKOR TIDUR',
+          score: weekly!.averageScore ?? 0,
+          category: weekly.averageCategory,
+          durationLabel: 'Rata-rata Durasi',
+          duration: weekly.averageDuration,
+          sleepTime: weekly.averageSleepTime,
+          wakeTime: weekly.averageWakeTime,
+        );
+      } else {
+        top = _EmptyCard(
+          message: 'Belum ada data minggu ini',
+          onCatat: _openCatatTidur,
+        );
+      }
+    }
+
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          top,
+          const SizedBox(height: 12),
+          Expanded(child: _WeeklyCard(weekly: weekly)),
+        ],
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxHeight >= _minContentHeight) return content;
+        // Layar sangat pendek: tergulir daripada terpotong.
+        return SingleChildScrollView(
+          child: SizedBox(height: _minContentHeight, child: content),
+        );
+      },
     );
   }
 }
 
-class _HariIniContent extends StatelessWidget {
-  const _HariIniContent({
-    super.key,
-    required this.today,
-    required this.weekly,
-    required this.onCatatSekarang,
-    required this.onLihatDetail,
-  });
+// ── Header & tab ──────────────────────────────────────────────
 
-  final SleepTodayModel? today;
-  final SleepWeeklySummaryModel? weekly;
-  final VoidCallback onCatatSekarang;
-  final VoidCallback onLihatDetail;
+class _Header extends StatelessWidget {
+  const _Header({required this.onBack, required this.onInfo});
+
+  final VoidCallback onBack;
+  final VoidCallback onInfo;
 
   @override
   Widget build(BuildContext context) {
-    final hasToday = today?.hasData ?? false;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final s = DashboardStyle.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Row(
         children: [
-          if (!hasToday)
-            _EmptyDataCard(
-              message: 'Belum ada data tidur hari ini',
-              onCatatSekarang: onCatatSekarang,
-            )
-          else
-            Column(
+          _CircleButton(icon: Icons.arrow_back_ios_new_rounded, onTap: onBack),
+          Expanded(
+            child: Column(
               children: [
-                _SleepScoreCard(
-                  title: 'Skor Tidur Hari Ini',
-                  score: today!.score ?? 0,
-                  category: today!.category ?? '-',
-                  message: today!.categoryMessage ?? '',
-                  showDetailLink: true,
-                  onLihatDetail: onLihatDetail,
+                Text(
+                  'Pelacakan Tidur',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: s.ink,
+                  ),
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _StatMiniCard(
-                        label: 'Durasi Tidur',
-                        value: today!.sleepDuration ?? '-',
-                        icon: Icons.bedtime_rounded,
-                        iconBg: _kToggleBg,
-                        iconColor: _kPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _StatMiniCard(
-                        label: 'Tidur',
-                        value: today!.sleepTime ?? '-',
-                        icon: Icons.nightlight_round,
-                        iconBg: _kToggleBg,
-                        iconColor: _kPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _StatMiniCard(
-                        label: 'Bangun',
-                        value: today!.wakeTime ?? '-',
-                        icon: Icons.wb_sunny_rounded,
-                        iconBg: const Color(0xFFFFF3D6),
-                        iconColor: const Color(0xFFD08700),
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 2),
+                const Text(
+                  'IBUSEHAT WELLNESS',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                    color: _rose,
+                  ),
                 ),
               ],
             ),
-          const SizedBox(height: 24),
-          Text(
-            'Ringkasan Minggu Ini',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: isDark ? darkTextPrimary : lightTextPrimary,
-            ),
           ),
-          const SizedBox(height: 12),
-          _WeeklySummaryCard(weekly: weekly),
+          _CircleButton(icon: Icons.info_outline_rounded, onTap: onInfo),
         ],
       ),
     );
   }
 }
 
-class _MingguIniContent extends StatelessWidget {
-  const _MingguIniContent({
-    super.key,
-    required this.weekly,
-    required this.onCatatSekarang,
-  });
+class _CircleButton extends StatelessWidget {
+  const _CircleButton({required this.icon, required this.onTap});
 
-  final SleepWeeklySummaryModel? weekly;
-  final VoidCallback onCatatSekarang;
+  final IconData icon;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final hasWeekly = weekly?.hasData ?? false;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final s = DashboardStyle.of(context);
+    return Material(
+      color: s.card,
+      shape: CircleBorder(
+        side: BorderSide(color: s.isDark ? s.hairline : AppPalette.cardBorder),
+      ),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Icon(icon, size: 19, color: s.ink),
+        ),
+      ),
+    );
+  }
+}
 
-    if (!hasWeekly) {
-      return SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-        child: _EmptyDataCard(
-          message: 'Belum ada data minggu ini',
-          onCatatSekarang: onCatatSekarang,
+class _PeriodTabs extends StatelessWidget {
+  const _PeriodTabs({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    Widget tab(String label, String key) {
+      final active = value == key;
+      return Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(key),
+          // Warna dasar tetap; hanya alfa yang beranimasi (tanpa kedipan).
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: BoxDecoration(
+              color: _rose.withValues(alpha: active ? 1 : 0),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 180),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: active ? Colors.white : s.muted,
+              ),
+              child: Text(label),
+            ),
+          ),
         ),
       );
     }
 
-    final w = weekly!;
-
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SleepScoreCard(
-            title: 'Rata-rata Skor Minggu Ini',
-            score: w.averageScore ?? 0,
-            category: w.averageCategory ?? '-',
-            message: w.averageCategoryMessage ?? '',
-            showDetailLink: false,
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _StatMiniCard(
-                  label: 'Rata-rata Durasi',
-                  value: w.averageDuration ?? '-',
-                  icon: Icons.bedtime_rounded,
-                  iconBg: _kToggleBg,
-                  iconColor: _kPrimary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _StatMiniCard(
-                  label: 'Rata-rata Tidur',
-                  value: w.averageSleepTime ?? '-',
-                  icon: Icons.nightlight_round,
-                  iconBg: _kToggleBg,
-                  iconColor: _kPrimary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _StatMiniCard(
-                  label: 'Rata-rata Bangun',
-                  value: w.averageWakeTime ?? '-',
-                  icon: Icons.wb_sunny_rounded,
-                  iconBg: const Color(0xFFFFF3D6),
-                  iconColor: const Color(0xFFD08700),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'Ringkasan Minggu Ini',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: isDark ? darkTextPrimary : lightTextPrimary,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _WeeklySummaryCard(weekly: w),
-        ],
-      ),
-    );
-  }
-}
-
-class _EmptyDataCard extends StatelessWidget {
-  const _EmptyDataCard({
-    required this.message,
-    required this.onCatatSekarang,
-  });
-
-  final String message;
-  final VoidCallback onCatatSekarang;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? darkSurface : lightSurface;
-    final border = isDark ? darkBorder : Colors.transparent;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: surface,
+        color: s.isDark ? s.track : const Color(0xFFFFE9EF),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
-        boxShadow: isDark ? null : [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.07),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
-      child: Column(
-        children: [
-          Icon(
-            Icons.bedtime_outlined,
-            size: 64,
-            color: _kPrimary.withValues(alpha: 0.35),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: textSecondary,
-            ),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: onCatatSekarang,
-            style: FilledButton.styleFrom(
-              backgroundColor: _kPrimary,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: const Text(
-              'Catat Sekarang',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
+      child: Row(
+        children: [tab('Hari Ini', 'hari'), tab('Minggu Ini', 'minggu')],
       ),
     );
   }
 }
 
-class _SleepScoreCard extends StatelessWidget {
-  const _SleepScoreCard({
+// ── Skor + tiga angka ─────────────────────────────────────────
+
+String _qualityText(String? category) {
+  final c = (category ?? '').toLowerCase();
+  if (c.isEmpty || c == '-') return '-';
+  if (c.contains('good') || c.contains('baik')) {
+    return c.contains('sangat') ? 'Sangat Baik' : 'Baik';
+  }
+  if (c.contains('fair') || c.contains('cukup')) return 'Cukup';
+  if (c.contains('poor') || c.contains('kurang')) return 'Kurang';
+  if (c.contains('bad') || c.contains('buruk')) return 'Buruk';
+  return category!;
+}
+
+class _ScoreAndStats extends StatelessWidget {
+  const _ScoreAndStats({
     required this.title,
     required this.score,
     required this.category,
-    required this.message,
-    required this.showDetailLink,
-    this.onLihatDetail,
+    required this.durationLabel,
+    required this.duration,
+    required this.sleepTime,
+    required this.wakeTime,
+    this.onTapScore,
   });
 
   final String title;
   final int score;
-  final String category;
-  final String message;
-  final bool showDetailLink;
-  final VoidCallback? onLihatDetail;
+  final String? category;
+  final String durationLabel;
+  final String? duration;
+  final String? sleepTime;
+  final String? wakeTime;
+  final VoidCallback? onTapScore;
 
   @override
   Widget build(BuildContext context) {
-    final progress = (score.clamp(0, 100)) / 100;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? darkSurface : lightSurface;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final border = isDark ? darkBorder : Colors.transparent;
+    return Column(
+      children: [
+        _ScoreCard(
+          title: title,
+          score: score,
+          category: category,
+          onTap: onTapScore,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _StatCard(
+                icon: Icons.bedtime_rounded,
+                color: AppPalette.purple,
+                label: durationLabel,
+                value: duration ?? '-',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _StatCard(
+                icon: Icons.schedule_rounded,
+                color: AppPalette.sky,
+                label: 'Mulai Tidur',
+                value: sleepTime ?? '-',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _StatCard(
+                icon: Icons.wb_sunny_rounded,
+                color: AppPalette.amber,
+                label: 'Jam Bangun',
+                value: wakeTime ?? '-',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
 
-    return Container(
+class _Card extends StatelessWidget {
+  const _Card({required this.child, this.padding, this.onTap});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    final box = Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: padding ?? const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
-        boxShadow: isDark ? null : [
-          BoxShadow(
-            color: const Color(0x14000000),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: s.card,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: s.isDark ? s.hairline : AppPalette.cardBorder,
+        ),
       ),
+      child: child,
+    );
+    if (onTap == null) return box;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: box,
+    );
+  }
+}
+
+class _ScoreCard extends StatelessWidget {
+  const _ScoreCard({
+    required this.title,
+    required this.score,
+    required this.category,
+    this.onTap,
+  });
+
+  final String title;
+  final int score;
+  final String? category;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    final progress = score.clamp(0, 100) / 100;
+    // Status ringkas dari skor (lencana di kanan atas).
+    final (badge, badgeColor) = score >= 85
+        ? ('Optimal', _green)
+        : score >= 70
+        ? ('Baik', AppPalette.sky)
+        : score >= 50
+        ? ('Cukup', AppPalette.amberDeep)
+        : ('Perlu Perhatian', const Color(0xFFD64545));
+
+    return _Card(
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: textPrimary,
-            ),
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: _rose,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                    color: s.muted,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: s.isDark ? 0.22 : 0.12),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: badgeColor.withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      badge,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: badgeColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           Row(
             children: [
               SizedBox(
-                width: 110,
-                height: 110,
+                width: 108,
+                height: 108,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
                     SizedBox(
-                      width: 110,
-                      height: 110,
+                      width: 108,
+                      height: 108,
                       child: CircularProgressIndicator(
                         value: progress,
-                        strokeWidth: 10,
-                        backgroundColor: isDark ? darkBorder : _kToggleBg,
-                        color: _kPrimary,
+                        strokeWidth: 11,
+                        backgroundColor: s.isDark
+                            ? s.track
+                            : const Color(0xFFFFE3EB),
+                        color: _rose,
                         strokeCap: StrokeCap.round,
                       ),
                     ),
@@ -626,18 +654,18 @@ class _SleepScoreCard extends StatelessWidget {
                         Text(
                           '$score',
                           style: TextStyle(
-                            fontSize: 32,
+                            fontSize: 34,
                             fontWeight: FontWeight.w800,
-                            color: textPrimary,
+                            color: s.ink,
                             height: 1,
                           ),
                         ),
                         Text(
-                          '/100',
+                          '/ 100',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: textSecondary,
+                            color: s.muted,
                           ),
                         ),
                       ],
@@ -645,40 +673,27 @@ class _SleepScoreCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 20),
+              const SizedBox(width: 22),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      category,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: _kPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      message,
+                      _qualityText(category),
                       style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: textSecondary,
-                        height: 1.4,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: s.ink,
                       ),
                     ),
-                    if (showDetailLink) ...[
-                      const SizedBox(height: 10),
-                      GestureDetector(
-                        onTap: onLihatDetail,
-                        child: const Text(
-                          'Lihat Detail >',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: _kPrimary,
-                          ),
+                    if (onTap != null) ...[
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Lihat detail  ›',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: _rose,
                         ),
                       ),
                     ],
@@ -693,71 +708,54 @@ class _SleepScoreCard extends StatelessWidget {
   }
 }
 
-class _StatMiniCard extends StatelessWidget {
-  const _StatMiniCard({
+class _StatCard extends StatelessWidget {
+  const _StatCard({
+    required this.icon,
+    required this.color,
     required this.label,
     required this.value,
-    required this.icon,
-    required this.iconBg,
-    required this.iconColor,
   });
 
+  final IconData icon;
+  final Color color;
   final String label;
   final String value;
-  final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? darkSurface : lightSurface;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final border = isDark ? darkBorder : Colors.transparent;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: border),
-        boxShadow: isDark ? null : [
-          BoxShadow(
-            color: const Color(0x14000000),
-            blurRadius: 12,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    final s = DashboardStyle.of(context);
+    return _Card(
+      padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 36,
-            height: 36,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              color: iconBg,
-              shape: BoxShape.circle,
+              color: color.withValues(alpha: s.isDark ? 0.22 : 0.13),
+              borderRadius: BorderRadius.circular(11),
             ),
-            child: Icon(icon, size: 18, color: iconColor),
+            child: Icon(icon, size: 18, color: color),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: textSecondary,
-            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.5, color: s.muted),
           ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: textPrimary,
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: s.ink,
+              ),
             ),
           ),
         ],
@@ -766,294 +764,477 @@ class _StatMiniCard extends StatelessWidget {
   }
 }
 
-class _WeeklySummaryCard extends StatelessWidget {
-  const _WeeklySummaryCard({this.weekly});
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({required this.message, required this.onCatat});
+
+  final String message;
+  final VoidCallback onCatat;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return _Card(
+      padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 20),
+      child: Column(
+        children: [
+          Icon(
+            Icons.bedtime_outlined,
+            size: 44,
+            color: _rose.withValues(alpha: 0.4),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
+              color: s.muted,
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: 180,
+            child: AppActionButton(
+              label: 'Catat Sekarang',
+              height: 46,
+              onPressed: onCatat,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Ringkasan durasi mingguan ─────────────────────────────────
+
+class _WeeklyCard extends StatelessWidget {
+  const _WeeklyCard({required this.weekly});
 
   final SleepWeeklySummaryModel? weekly;
 
   Color _qualityColor(String? color) {
     return switch (color) {
-      'green' => _kGreen,
-      'orange' => const Color(0xFFD08700),
+      'green' => _green,
+      'orange' => AppPalette.amberDeep,
       'red' => const Color(0xFFD64545),
-      _ => _kGrey,
+      _ => const Color(0xFF9CA3AF),
     };
   }
 
   @override
   Widget build(BuildContext context) {
-    final summary = weekly;
-    final hasData = summary?.hasData ?? false;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? darkSurface : lightSurface;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-    final border = isDark ? darkBorder : Colors.transparent;
+    final s = DashboardStyle.of(context);
+    final w = weekly;
 
-    if (!hasData || summary == null) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: border),
-          boxShadow: isDark ? null : [
-            BoxShadow(
-              color: const Color(0x14000000),
-              blurRadius: 12,
-              offset: const Offset(0, 2),
+    if (w == null || !w.hasData) {
+      return _Card(
+        child: Center(
+          child: Text(
+            'Belum ada ringkasan mingguan',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: s.muted,
             ),
-          ],
-        ),
-        child: Text(
-          'Belum ada ringkasan mingguan',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: textSecondary,
           ),
         ),
       );
     }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
-        boxShadow: isDark ? null : [
-          BoxShadow(
-            color: const Color(0x14000000),
-            blurRadius: 12,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    final days = w.chart;
+    final n = days.isEmpty ? 7 : days.length;
+    final end = DateTime.now();
+    final start = end.subtract(Duration(days: n - 1));
+    final fmt = DateFormat('d MMM', 'id');
+    final range =
+        '${fmt.format(start)} - ${fmt.format(end)} ($n Hari Terakhir)';
+
+    return _Card(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          IntrinsicHeight(
-            child: Row(
-              children: [
-                Expanded(
-                  child: _WeeklyStatColumn(
-                    label: 'Rata-rata Tidur',
-                    value: summary.averageDuration ?? '-',
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ringkasan Durasi Mingguan',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: s.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      range,
+                      style: TextStyle(fontSize: 11.5, color: s.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: s.isDark
+                      ? AppPalette.sky.withValues(alpha: 0.2)
+                      : AppPalette.skySoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'Target 7-8 Jam',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppPalette.skyStrong,
                   ),
                 ),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: isDark ? darkBorder : const Color(0xFFF3F4F6),
-                ),
-                Expanded(
-                  child: _WeeklyStatColumn(
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: s.isDark ? s.track : const Color(0xFFFFF4F7),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                children: [
+                  _MiniStat(
+                    label: 'Rata-rata',
+                    value: w.averageDuration ?? '-',
+                  ),
+                  _MiniDivider(color: s.hairline),
+                  _MiniStat(
                     label: 'Utang Tidur',
-                    value: summary.totalDebt,
+                    value: w.totalDebt,
+                    color: _green,
                   ),
-                ),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  color: isDark ? darkBorder : const Color(0xFFF3F4F6),
-                ),
-                Expanded(
-                  child: _WeeklyStatColumn(
-                    label: 'Kualitas Tidur',
-                    value: summary.qualityLabel,
-                    valueColor: _qualityColor(summary.qualityColor),
+                  _MiniDivider(color: s.hairline),
+                  _MiniStat(
+                    label: 'Status',
+                    value: w.qualityLabel,
+                    color: _qualityColor(w.qualityColor),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 160,
-            child: summary.chart.isEmpty
-                ? Center(
-                    child: Text(
-                      'Belum ada data grafik',
-                      style: TextStyle(color: textSecondary, fontSize: 13),
-                    ),
-                  )
-                : LineChart(_buildChartData(summary.chart, isDark)),
-          ),
+          const SizedBox(height: 6),
+          Expanded(child: _DurationBars(days: days)),
         ],
       ),
-    );
-  }
-
-  LineChartData _buildChartData(List<SleepChartDay> chart, bool isDark) {
-    final spots = <FlSpot>[];
-    final dayLabels = <String>[];
-
-    for (var i = 0; i < chart.length; i++) {
-      dayLabels.add(chart[i].day);
-      final score = chart[i].score;
-      if (score != null) {
-        spots.add(FlSpot(i.toDouble(), score.toDouble()));
-      }
-    }
-
-    final scores = chart
-        .map((e) => e.score)
-        .whereType<int>()
-        .toList();
-
-    final maxY = scores.isEmpty
-        ? 100.0
-        : (scores.reduce((a, b) => a > b ? a : b) + 10).toDouble();
-
-    final gridLineColor = isDark ? darkBorder : const Color(0xFFF3F4F6);
-
-    return LineChartData(
-      minY: 0,
-      maxY: maxY.clamp(50, 120),
-      gridData: FlGridData(
-        show: true,
-        drawVerticalLine: false,
-        horizontalInterval: 20,
-        getDrawingHorizontalLine: (_) => FlLine(
-          color: gridLineColor,
-          strokeWidth: 1,
-        ),
-      ),
-      titlesData: FlTitlesData(
-        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        bottomTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 28,
-            getTitlesWidget: (value, meta) {
-              final i = value.toInt();
-              if (i < 0 || i >= dayLabels.length) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  dayLabels[i],
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: isDark ? darkTextSecondary : _kGrey,
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-      borderData: FlBorderData(show: false),
-      lineTouchData: const LineTouchData(enabled: false),
-      lineBarsData: [
-        LineChartBarData(
-          spots: spots,
-          isCurved: true,
-          curveSmoothness: 0.35,
-          color: _kPrimary,
-          barWidth: 3,
-          isStrokeCapRound: true,
-          dotData: FlDotData(
-            show: true,
-            getDotPainter: (spot, percent, barData, index) =>
-                FlDotCirclePainter(
-              radius: 4,
-              color: isDark ? darkSurface : Colors.white,
-              strokeWidth: 2.5,
-              strokeColor: _kPrimary,
-            ),
-          ),
-          belowBarData: BarAreaData(
-            show: true,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                _kPrimary.withValues(alpha: 0.25),
-                _kPrimary.withValues(alpha: 0.02),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
 
-class _WeeklyStatColumn extends StatelessWidget {
-  const _WeeklyStatColumn({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({required this.label, required this.value, this.color});
 
   final String label;
   final String value;
-  final Color? valueColor;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+    final s = DashboardStyle.of(context);
+    return Expanded(
       child: Column(
         children: [
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: textSecondary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              color: valueColor ?? textPrimary,
+          Text(label, style: TextStyle(fontSize: 11.5, color: s.muted)),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: color ?? s.ink,
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MiniDivider extends StatelessWidget {
+  const _MiniDivider({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) =>
+      VerticalDivider(width: 1, thickness: 1, color: color);
+}
+
+/// Grafik batang durasi 7 hari: nilai di atas batang, garis target putus-putus
+/// (7 jam), dan hari ini disorot. Dilukis dengan widget biasa (tanpa pustaka
+/// grafik) agar ringan.
+class _DurationBars extends StatelessWidget {
+  const _DurationBars({required this.days});
+
+  final List<SleepChartDay> days;
+
+  static const double _labelH = 16;
+  static const double _dayH = 22;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+
+    if (days.isEmpty) {
+      return Center(
+        child: Text(
+          'Belum ada data grafik',
+          style: TextStyle(color: s.muted, fontSize: 13),
+        ),
+      );
+    }
+
+    final hours = [for (final d in days) d.durationMinutes / 60];
+    final peak = hours.fold<double>(0, (a, b) => a > b ? a : b);
+    final maxY = (_targetHours * 1.3 > peak * 1.12)
+        ? _targetHours * 1.3
+        : peak * 1.12;
+    final soft = s.isDark
+        ? _rose.withValues(alpha: 0.32)
+        : const Color(0xFFFFC9D6);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final plotH = (constraints.maxHeight - _dayH).clamp(40.0, 600.0);
+        final barArea = plotH - _labelH;
+        final targetY = barArea * (_targetHours / maxY);
+
+        return Column(
+          children: [
+            SizedBox(
+              height: plotH,
+              child: Stack(
+                children: [
+                  // Garis target putus-putus + labelnya.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: targetY,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        const Text(
+                          'Garis Target: 7 Jam',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppPalette.skyStrong,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        SizedBox(
+                          height: 1,
+                          width: double.infinity,
+                          child: CustomPaint(
+                            painter: _DashedLine(
+                              color: AppPalette.skyStrong.withValues(
+                                alpha: 0.7,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < days.length; i++)
+                        Expanded(
+                          child: _Bar(
+                            hours: hours[i],
+                            barHeight: hours[i] <= 0
+                                ? 4
+                                : (barArea * hours[i] / maxY).clamp(
+                                    6.0,
+                                    barArea,
+                                  ),
+                            isToday: i == days.length - 1,
+                            soft: soft,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              height: _dayH,
+              child: Row(
+                children: [
+                  for (var i = 0; i < days.length; i++)
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          days[i].day,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: i == days.length - 1
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: i == days.length - 1 ? _rose : s.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Bar extends StatelessWidget {
+  const _Bar({
+    required this.hours,
+    required this.barHeight,
+    required this.isToday,
+    required this.soft,
+  });
+
+  final double hours;
+  final double barHeight;
+  final bool isToday;
+  final Color soft;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          SizedBox(
+            height: _DurationBars._labelH,
+            child: hours <= 0
+                ? null
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${hours.toStringAsFixed(1)}j',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
+                        color: isToday ? _rose : s.muted,
+                      ),
+                    ),
+                  ),
+          ),
+          Container(
+            height: barHeight,
+            decoration: BoxDecoration(
+              color: isToday ? _rose : soft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DashedLine extends CustomPainter {
+  const _DashedLine({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2;
+    const dash = 4.0, gap = 3.0;
+    double x = 0;
+    while (x < size.width) {
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset((x + dash).clamp(0, size.width), 0),
+        paint,
+      );
+      x += dash + gap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedLine old) => old.color != color;
+}
+
+// ── Tombol bawah & kesalahan ──────────────────────────────────
+
+class _AddButton extends StatelessWidget {
+  const _AddButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = DashboardStyle.of(context);
+    return Material(
+      color: s.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: s.isDark ? s.hairline : const Color(0xFFFFD3DF),
+        ),
+      ),
+      child: InkWell(
+        customBorder: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        onTap: onTap,
+        child: const SizedBox(
+          width: 54,
+          height: 54,
+          child: Icon(Icons.add_rounded, size: 26, color: _rose),
+        ),
       ),
     );
   }
 }
 
 class _ErrorView extends StatelessWidget {
-  const _ErrorView({
-    required this.message,
-    required this.onRetry,
-  });
+  const _ErrorView({required this.message, required this.onRetry});
 
   final String message;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
-    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
-
+    final s = DashboardStyle.of(context);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.cloud_off_rounded, size: 48, color: _kGrey),
+            Icon(Icons.cloud_off_rounded, size: 48, color: s.faint),
             const SizedBox(height: 16),
             Text(
               message,
@@ -1061,20 +1242,16 @@ class _ErrorView extends StatelessWidget {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: textPrimary,
+                color: s.ink,
               ),
             ),
             const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Coba Lagi'),
-              style: FilledButton.styleFrom(
-                backgroundColor: _kPrimary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+            SizedBox(
+              width: 170,
+              child: AppActionButton(
+                label: 'Coba Lagi',
+                height: 46,
+                onPressed: onRetry,
               ),
             ),
           ],
@@ -1083,4 +1260,3 @@ class _ErrorView extends StatelessWidget {
     );
   }
 }
-

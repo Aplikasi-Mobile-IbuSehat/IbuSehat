@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
@@ -117,13 +119,7 @@ class _ActivitySummaryScreenState extends State<ActivitySummaryScreen> {
     } catch (e) {
       if (!mounted) return;
       final detail = e.toString().replaceFirst('Exception: ', '');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Aktivitas belum tersimpan. $detail'),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(label: 'Coba lagi', onPressed: _save),
-        ),
-      );
+      CustomToast.show(context, 'Aktivitas belum tersimpan. $detail', actionLabel: 'Coba lagi', onAction: _save, isError: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -296,23 +292,10 @@ class _ActivitySummaryScreenState extends State<ActivitySummaryScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       flex: 2,
-                      child: FilledButton(
-                        onPressed: _saving ? null : _save,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFFF08A24),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
-                        child: _saving
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Text('Simpan Aktivitas'),
+                      child: AppActionButton(
+                        label: 'Simpan Aktivitas',
+                        loading: _saving,
+                        onPressed: _save,
                       ),
                     ),
                   ],

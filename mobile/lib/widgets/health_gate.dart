@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:mobile/pages/settings/edit_health_data_page.dart';
 import 'package:mobile/repositories/health_profile_repository.dart';
 import 'package:mobile/services/api_cache_manager.dart';
@@ -16,15 +17,18 @@ class HealthGate {
   HealthGate._();
 
   /// Fitur yang terbuka setelah data kesehatan diisi (ditampilkan di popup).
-  static const List<({IconData icon, String title, String subtitle})>
+  static const List<({IconData icon, String? svg, String title, String subtitle})>
       _unlockedFeatures = [
     (
       icon: Icons.chat_bubble_outline_rounded,
+      // Ikon chatbot yang sama dengan tombol chat di halaman Diet.
+      svg: 'assets/icons/message_circle.svg',
       title: 'IbuSehat AI',
       subtitle: 'Tanya jawab seputar nutrisi dan pemulihan',
     ),
     (
       icon: Icons.fitness_center_rounded,
+      svg: null,
       title: 'Program Latihan',
       subtitle: 'Latihan yang disesuaikan dengan kondisimu',
     ),
@@ -104,19 +108,12 @@ class HealthGate {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: subtleBg,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Image.asset(
-                      'assets/logo/ibusehat_logo_transparent.png',
-                      fit: BoxFit.contain,
-                    ),
+                  // Hanya logo: tanpa kotak, latar, atau garis tepi.
+                  Image.asset(
+                    'assets/logo/ibusehat_logo_transparent.webp',
+                    width: 72,
+                    height: 72,
+                    fit: BoxFit.contain,
                   ),
                   const SizedBox(height: 18),
                   Text(
@@ -153,6 +150,7 @@ class HealthGate {
                         for (int i = 0; i < _unlockedFeatures.length; i++) ...[
                           _FeatureRow(
                             icon: _unlockedFeatures[i].icon,
+                            svg: _unlockedFeatures[i].svg,
                             title: _unlockedFeatures[i].title,
                             subtitle: _unlockedFeatures[i].subtitle,
                             surface: surface,
@@ -233,6 +231,7 @@ class HealthGate {
 class _FeatureRow extends StatelessWidget {
   const _FeatureRow({
     required this.icon,
+    required this.svg,
     required this.title,
     required this.subtitle,
     required this.surface,
@@ -243,6 +242,7 @@ class _FeatureRow extends StatelessWidget {
   });
 
   final IconData icon;
+  final String? svg;
   final String title;
   final String subtitle;
   final Color surface;
@@ -265,7 +265,16 @@ class _FeatureRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: borderColor),
             ),
-            child: Icon(icon, color: iconColor, size: 18),
+            child: Center(
+              child: svg != null
+                  ? SvgPicture.asset(
+                      svg!,
+                      width: 18,
+                      height: 18,
+                      colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+                    )
+                  : Icon(icon, color: iconColor, size: 18),
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(

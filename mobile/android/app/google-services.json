@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "502499232288-6kkqd05cof17kdeceajufl1eu272o8fg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ibusehat.app",
+            "certificate_hash": "5ab447abd3f5762bd4ed9372a00cf9b78e2af01f"
+          }
+        },
+        {
           "client_id": "502499232288-a2moaita2quj4jgvn9ve9e0jvbe3o1vn.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

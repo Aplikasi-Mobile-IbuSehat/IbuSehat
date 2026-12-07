@@ -922,7 +922,7 @@ class _ChatbotPageState extends State<ChatbotPage> {
                                   20,
                                   18,
                                   20,
-                                  bottomSafePadding + 88,
+                                  16,
                                 ),
                                 itemCount:
                                     _messages.length + (_isLoading ? 1 : 0),
@@ -945,18 +945,15 @@ class _ChatbotPageState extends State<ChatbotPage> {
                   ],
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _KeyboardFloatingDock(
-                  backgroundColor: AppPalette.pageBottomColor(isDark),
-                  child: RepaintBoundary(
-                    child: _buildInputArea(isOfflineMode: isOfflineMode),
-                  ),
-                ),
-              ),
             ],
+          ),
+          // Kolom input di slot bawah Scaffold: toast keluar-masuk dari
+          // belakangnya (bukan menimpa), dan ikut naik bersama keyboard.
+          bottomNavigationBar: _KeyboardFloatingDock(
+            backgroundColor: AppPalette.pageBottomColor(isDark),
+            child: RepaintBoundary(
+              child: _buildInputArea(isOfflineMode: isOfflineMode),
+            ),
           ),
         );
           },
@@ -998,19 +995,12 @@ class _ChatbotPageState extends State<ChatbotPage> {
                   children: [
                     Column(
                       children: [
-                        Container(
-                          width: 64,
-                          height: 64,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: surface,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: hairline),
-                          ),
-                          child: Image.asset(
-                            'assets/logo/ibusehat_logo_transparent.png',
-                            fit: BoxFit.contain,
-                          ),
+                        // Hanya logo: tanpa kotak, latar, atau garis tepi.
+                        Image.asset(
+                          'assets/logo/ibusehat_logo_transparent.webp',
+                          width: 72,
+                          height: 72,
+                          fit: BoxFit.contain,
                         ),
                         const SizedBox(height: 16),
                         Text(
@@ -1507,15 +1497,18 @@ class _ChatbotPageState extends State<ChatbotPage> {
   Widget _buildInputArea({required bool isOfflineMode}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    // Kolom input netral (bukan pink); hanya tombol kirim yang berwarna.
+    final fieldColor = isDark ? darkSurface : lightSurface;
+    final fieldBorder = isDark ? darkBorder : lightBorder;
+    final inputText = isDark ? darkTextPrimary : lightTextPrimary;
+    final hintColor = isDark ? darkTextSecondary : lightTextSecondary;
+
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
       decoration: BoxDecoration(
-        color: AppPalette.roseSoft,
+        color: fieldColor,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: isDark ? AppPalette.roseLight : AppPalette.cardBorder,
-          width: 1,
-        ),
+        border: Border.all(color: fieldBorder, width: 1),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.07),
@@ -1532,27 +1525,31 @@ class _ChatbotPageState extends State<ChatbotPage> {
                     controller: _controller,
                     focusNode: _inputFocusNode,
                     minLines: 1,
-                    maxLines: 5,
+                    maxLines: 4,
                     textInputAction: TextInputAction.newline,
                     enabled: !_isLoading,
-                    cursorColor: AppPalette.rose,
-                    style: const TextStyle(
+                    cursorColor: inputText,
+                    style: TextStyle(
                       fontFamily: _chatFontFamily,
                       fontSize: 15.5,
-                      color: lightTextPrimary,
+                      color: inputText,
                       height: 1.4,
                     ),
                     decoration: InputDecoration(
                       filled: false,
+                      // Petunjuk dibuat pendek dan satu baris supaya kolom
+                      // tidak memanjang ke atas saat offline.
                       hintText: _isLoading
                           ? 'Menunggu respons...'
                           : isOfflineMode
-                              ? 'Tanya seputar kesehatan ibu (FAQ offline)...'
+                              ? 'Tanya FAQ kesehatan ibu...'
                               : 'Tanya apa saja pada IbuSehat AI...',
+                      hintMaxLines: 1,
                       hintStyle: TextStyle(
                         fontFamily: _chatFontFamily,
-                        color: AppPalette.maroon.withValues(alpha: 0.65),
+                        color: hintColor,
                         fontSize: 15.5,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
@@ -1588,7 +1585,7 @@ class _ChatbotPageState extends State<ChatbotPage> {
                             shape: BoxShape.circle,
                             color: hasText
                                 ? AppPalette.rose
-                                : AppPalette.roseLight,
+                                : AppPalette.rose.withValues(alpha: 0.35),
                           ),
                           child: const Center(
                             child: Icon(
@@ -1627,6 +1624,8 @@ class _KeyboardFloatingDock extends StatelessWidget {
         ? (keyboardInset - viewPaddingBottom).clamp(0.0, double.infinity)
         : 0.0;
 
+    // Naik bersama keyboard lewat Transform: hanya mengubah posisi lukis,
+    // tanpa menata ulang halaman di setiap frame animasi keyboard.
     return Transform.translate(
       offset: Offset(0, -lift),
       child: Stack(

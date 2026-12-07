@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/models/sleep_log_result.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
@@ -300,37 +301,15 @@ class _CatatTidurPageState extends State<CatatTidurPage> {
       } catch (e, st) {
         debugPrint('CatatTidurPage showHasilSkor: $e\n$st');
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Data tersimpan (skor ${result.score}), tetapi gagal menampilkan hasil.',
-            ),
-            backgroundColor: Colors.orange.shade800,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        CustomToast.show(context, 'Data tersimpan (skor ${result.score}), tetapi gagal menampilkan hasil.');
       }
     } on SleepServiceException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: Colors.red.shade700,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      CustomToast.show(context, e.message, isError: true);
     } catch (e, st) {
       debugPrint('CatatTidurPage._hitungSkor: $e\n$st');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Gagal menghitung skor. Periksa koneksi ke server lalu coba lagi.',
-          ),
-          backgroundColor: Colors.red.shade700,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      CustomToast.show(context, 'Gagal menghitung skor. Periksa koneksi ke server lalu coba lagi.', isError: true);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

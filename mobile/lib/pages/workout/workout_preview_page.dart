@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:mobile/models/workout_program_model.dart';
 import 'package:mobile/pages/workout/active_workout_page.dart';
 import 'package:mobile/theme/app_colors.dart';
@@ -349,9 +350,7 @@ class WorkoutPreviewPage extends StatelessWidget {
                 child: ElevatedButton(
                   onPressed: () async {
                     if (workoutId == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('ID latihan tidak ditemukan, coba muat ulang halaman.')),
-                      );
+                      CustomToast.show(context, 'ID latihan tidak ditemukan, coba muat ulang halaman.', isError: true);
                       return;
                     }
 

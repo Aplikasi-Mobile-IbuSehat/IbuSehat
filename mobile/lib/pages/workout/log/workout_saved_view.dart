@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/app_action_button.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/theme/app_colors.dart';
@@ -344,39 +345,14 @@ class _WorkoutSavedViewState extends State<WorkoutSavedView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FilledButton.icon(
+              AppActionButton(
+                label: 'Bagikan ke Instagram Story',
                 onPressed: saved ? widget.onShare : null,
-                icon: const Icon(Icons.ios_share_rounded, size: 20),
-                label: const Text(
-                  'Bagikan ke Instagram Story',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _pink,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: _pink.withValues(alpha: 0.35),
-                  minimumSize: const Size.fromHeight(52),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
               ),
               const SizedBox(height: 8),
-              FilledButton.icon(
+              AppActionButton(
+                label: 'Simpan sebagai Jadwal Rutinitas',
                 onPressed: widget.onSaveRoutine,
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: const Text(
-                  'Simpan sebagai Jadwal Rutinitas',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: _pinkSoft,
-                  foregroundColor: _pink,
-                  minimumSize: const Size.fromHeight(46),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
               ),
               const SizedBox(height: 8),
               Row(

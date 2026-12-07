@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile/models/activity_model.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/screens/activity_detail_screen.dart';
 import 'package:mobile/screens/tracking_screen.dart';
 import 'package:mobile/services/activity_service.dart';
+import 'package:mobile/services/api_cache_manager.dart';
+import 'package:mobile/services/prefetch_service.dart';
 import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/widgets/app_page_background.dart';
 
@@ -108,7 +111,19 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
     super.initState();
     final now = DateTime.now();
     _month = DateTime(now.year, now.month);
-    _fetch();
+    // Tampilkan data tersimpan seketika (hasil prefetch / kunjungan lalu),
+    // lalu segarkan dari server di belakang layar.
+    final cached = ApiCacheManager.instance.getCachedSync(
+      Prefetch.activityHistoryKey,
+    );
+    var hasCache = false;
+    if (cached is List && cached.isNotEmpty) {
+      _all = List<ActivityModel>.from(cached)
+        ..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+      _loading = false;
+      hasCache = true;
+    }
+    _fetch(silent: hasCache);
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToMonth());
   }
 
@@ -118,13 +133,16 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
     super.dispose();
   }
 
-  Future<void> _fetch() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _fetch({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final items = await ActivityService.fetchActivities();
+      ApiCacheManager.instance.set(Prefetch.activityHistoryKey, items);
       items.sort((a, b) => b.startedAt.compareTo(a.startedAt));
       if (!mounted) return;
       setState(() {
@@ -132,7 +150,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
         _loading = false;
       });
     } on LangkahSummaryError catch (e) {
-      if (!mounted) return;
+      if (!mounted || (silent && _all.isNotEmpty)) return;
       setState(() {
         _all = const [];
         _error = e.userMessage == 'Belum login'
@@ -141,7 +159,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || (silent && _all.isNotEmpty)) return;
       setState(() {
         _all = const [];
         _error = 'Tidak ada koneksi ke server';
@@ -452,9 +470,10 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
   List<Widget> _body(DashboardStyle s) {
     if (_loading) {
       return const [
-        Padding(
-          padding: EdgeInsets.only(top: 60),
-          child: Center(child: CircularProgressIndicator(color: _pink)),
+        SkeletonList(
+          itemCount: 3,
+          itemHeight: 132,
+          padding: EdgeInsets.only(top: 12),
         ),
       ];
     }

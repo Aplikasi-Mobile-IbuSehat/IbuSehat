@@ -8,24 +8,21 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mobile/models/recording_session_result.dart';
 import 'package:mobile/screens/activity_summary_screen.dart';
+import 'package:mobile/services/gps_track_filter.dart';
 import 'package:mobile/services/location_service.dart';
 import 'package:mobile/services/tracking_notifications.dart';
 import 'package:mobile/theme/app_colors.dart';
 import 'package:mobile/utils/map_tiles.dart';
+import 'package:mobile/widgets/custom_toast.dart';
 import 'package:mobile/widgets/stats_panel.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 /// Akurasi (meter) yang dianggap "tepat": titik rute dicatat bila sebaik ini.
 const double _kGoodAccuracyMeters = 20;
 
-/// Titik dengan akurasi lebih buruk dari ini tidak dimasukkan ke rute.
-const double _kMaxAccuracyMeters = 30;
-
-/// Jarak minimum antar titik rute (meter), agar getaran GPS tidak terhitung.
-const double _kMinStepMeters = 3;
-
-/// Di bawah kecepatan ini (m/s) dan perpindahan < akurasi → dianggap diam.
-const double _kStillSpeedMps = 0.5;
+/// Posisi lebih tua dari ini (mis. lokasi terakhir tersimpan) tidak dipakai
+/// sebagai titik awal rekaman.
+const Duration _kMaxFixAge = Duration(seconds: 15);
 
 const _orange = AppPalette.orange;
 const _panel = Color(0xFF0F172A);
@@ -89,15 +86,29 @@ class _TrackingScreenState extends State<TrackingScreen> {
   String? _locationError;
 
   Position? _fix;
-  LatLng? get _here =>
-      _fix == null ? null : LatLng(_fix!.latitude, _fix!.longitude);
+
+  /// Posisi yang ditampilkan: dihaluskan saringan GPS dan diam di tempat saat
+  /// pengguna berhenti (tidak "bergerak sendiri" karena getaran GPS).
+  LatLng? get _here {
+    final d = _gps.display;
+    if (d != null) return LatLng(d.lat, d.lng);
+    return _fix == null ? null : LatLng(_fix!.latitude, _fix!.longitude);
+  }
+
+  /// Saringan jejak GPS: jarak hanya dihitung saat benar-benar bergerak.
+  final GpsTrackFilter _gps = GpsTrackFilter(GpsFilterConfig.running);
+
+  static GpsFilterConfig _configFor(String api) => switch (api) {
+    'walking' => GpsFilterConfig.walking,
+    'cycling' => GpsFilterConfig.cycling,
+    _ => GpsFilterConfig.running,
+  };
 
   StreamSubscription<Position>? _sub;
   bool _subInBackgroundMode = false;
 
   final List<LatLng> _route = [];
-  Position? _lastRecorded;
-  double _distanceM = 0;
+  double get _distanceM => _gps.distanceM;
 
   int _modeIndex = 0;
   _Mode get _mode => _modes[_modeIndex];
@@ -149,8 +160,11 @@ class _TrackingScreenState extends State<TrackingScreen> {
   }
 
   String _paceText() {
-    if (_distanceKm < 0.01 || _elapsedSeconds == 0) return '--:--';
-    final pace = (_elapsedSeconds / 60.0) / _distanceKm;
+    // Pace dari waktu BERGERAK (bukan waktu total), dan baru tampil setelah
+    // 50 m agar tidak melonjak di awal.
+    final moving = _gps.movingSeconds;
+    if (_distanceKm < 0.05 || moving <= 0) return '--:--';
+    final pace = (moving / 60.0) / _distanceKm;
     if (pace > 99) return '--:--';
     final pm = pace.floor();
     final ps = ((pace - pm) * 60).round().clamp(0, 59);
@@ -158,8 +172,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
   }
 
   String _speedText() {
-    if (_elapsedSeconds == 0) return '0,0';
-    final kmh = _distanceKm / (_elapsedSeconds / 3600);
+    final moving = _gps.movingSeconds;
+    if (moving <= 0) return '0,0';
+    final kmh = _distanceKm / (moving / 3600);
     return NumberFormat('0.0', 'id_ID').format(kmh);
   }
 
@@ -329,49 +344,35 @@ class _TrackingScreenState extends State<TrackingScreen> {
     setState(() {
       _fix = p;
       _locationError = null;
-      if (_recording) _appendIfValid(p);
+      final committed = _gps.add(
+        GpsFix(
+          lat: p.latitude,
+          lng: p.longitude,
+          accuracy: p.accuracy,
+          time: p.timestamp,
+          speed: p.speed,
+          speedAccuracy: p.speedAccuracy,
+        ),
+        recording: _recording,
+      );
+      final c = _gps.lastCommitted;
+      if (_recording && committed && c != null) {
+        _route.add(LatLng(c.lat, c.lng));
+      }
     });
+    final here = _here;
+    if (here == null) return;
     // Lokasi pertama: dekatkan peta ke posisi pengguna.
     if (first) {
-      _moveMap(LatLng(p.latitude, p.longitude), zoom: _followZoom);
+      _moveMap(here, zoom: _followZoom);
     } else if (_follow) {
-      _moveMap(LatLng(p.latitude, p.longitude));
+      _moveMap(here);
     }
   }
 
-  /// Saring titik GPS agar jarak tepat: buang yang tidak akurat, getaran
-  /// saat diam, dan lompatan yang terlalu cepat untuk mode ini.
-  void _appendIfValid(Position p) {
-    if (p.accuracy > _kMaxAccuracyMeters) return;
-    final point = LatLng(p.latitude, p.longitude);
-    final last = _lastRecorded;
-    if (last == null) {
-      _route.add(point);
-      _lastRecorded = p;
-      return;
-    }
-
-    final meters = Geolocator.distanceBetween(
-      last.latitude,
-      last.longitude,
-      p.latitude,
-      p.longitude,
-    );
-    final minStep = _kMinStepMeters > p.accuracy * 0.5
-        ? _kMinStepMeters
-        : p.accuracy * 0.5;
-    if (meters < minStep) return;
-    if (p.speed > 0 && p.speed < _kStillSpeedMps && meters < p.accuracy) {
-      return; // diam di tempat, hanya getaran GPS
-    }
-
-    final dt = p.timestamp.difference(last.timestamp).inMilliseconds / 1000;
-    if (dt > 0 && meters / dt > _mode.maxSpeed) return; // lompatan GPS
-
-    _distanceM += meters;
-    _route.add(point);
-    _lastRecorded = p;
-  }
+  /// Umur titik GPS (untuk menolak lokasi lama tersimpan).
+  bool get _fixIsFresh =>
+      _fix != null && DateTime.now().difference(_fix!.timestamp) <= _kMaxFixAge;
 
   void _moveMap(LatLng center, {double? zoom}) {
     if (!_mapReady) return;
@@ -406,7 +407,10 @@ class _TrackingScreenState extends State<TrackingScreen> {
       GpsSignal.searching =>
         _access == null ? 'Meminta izin lokasi…' : 'Mencari sinyal GPS…',
       GpsSignal.weak => 'Sinyal GPS lemah ($acc) · tunggu sebentar',
-      GpsSignal.good => 'GPS akurat ($acc) · siap',
+      GpsSignal.good =>
+        _recording && !_gps.moving
+            ? 'Berhenti · jarak tidak bertambah'
+            : 'GPS akurat ($acc) · siap',
     };
   }
 
@@ -423,7 +427,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
   }
 
   Future<void> _start() async {
-    if (_fix == null) {
+    if (_fix == null || !_fixIsFresh) {
       _snack('Menunggu sinyal GPS…');
       if (_access != LocationAccess.granted) await _prepareLocation();
       return;
@@ -463,14 +467,16 @@ class _TrackingScreenState extends State<TrackingScreen> {
       _sessionStart = DateTime.now();
       _segmentStart = DateTime.now();
       _completedSeconds = 0;
-      _distanceM = 0;
+      _gps.config = _configFor(_mode.api);
+      _gps.resetSession();
       _route.clear();
-      _lastRecorded = null;
       _follow = true;
-      // Titik awal selalu dicatat (walau akurasi masih lemah) agar rute
-      // punya posisi mulai.
-      _route.add(LatLng(_fix!.latitude, _fix!.longitude));
-      _lastRecorded = _fix;
+      // Titik awal: posisi halus saat ini (bukan lokasi lama tersimpan).
+      final startAt = _here;
+      if (startAt != null) {
+        _route.add(startAt);
+        _gps.seedAnchor(startAt.latitude, startAt.longitude, _fix!.timestamp);
+      }
     });
 
     unawaited(WakelockPlus.enable().catchError((_) {}));
@@ -497,7 +503,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
       _recording = true;
       _segmentStart = DateTime.now();
       // Jangan menghitung jarak selama jeda.
-      _lastRecorded = null;
+      _gps.restartSegment();
     });
     unawaited(_updateNotification());
   }
@@ -580,10 +586,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
     await _stopEverything();
 
     // Pastikan rute punya titik terakhir (posisi saat selesai).
-    final last = _fix;
-    if (last != null) {
-      final end = LatLng(last.latitude, last.longitude);
-      if (_route.isEmpty || _route.last != end) _route.add(end);
+    final end = _here;
+    if (end != null && (_route.isEmpty || _route.last != end)) {
+      _route.add(end);
     }
 
     final ended = DateTime.now();
@@ -642,11 +647,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
   }
 
   void _snack(String text) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(text), behavior: SnackBarBehavior.floating),
-      );
+    CustomToast.show(context, text);
   }
 
   // ── Tampilan ─────────────────────────────────────────────────
@@ -801,10 +802,10 @@ class _TrackingScreenState extends State<TrackingScreen> {
                           // Mode dikunci setelah sesi dimulai.
                           onTap: _hasStarted
                               ? null
-                              : () => setState(
-                                  () => _modeIndex =
-                                      (_modeIndex + 1) % _modes.length,
-                                ),
+                              : () => setState(() {
+                                  _modeIndex = (_modeIndex + 1) % _modes.length;
+                                  _gps.config = _configFor(_mode.api);
+                                }),
                         ),
                       ),
                       Expanded(

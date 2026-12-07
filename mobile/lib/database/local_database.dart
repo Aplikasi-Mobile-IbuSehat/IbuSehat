@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 class LocalDatabase {
   LocalDatabase._();
@@ -31,6 +33,10 @@ class LocalDatabase {
   }
 
   Future<Database> _open() async {
+    // Di web, sqflite biasa tidak tersedia; pakai SQLite WebAssembly
+    // (web/sqlite3.wasm dan web/sqflite_sw.js).
+    if (kIsWeb) databaseFactory = databaseFactoryFfiWeb;
+
     final dbDir = await getDatabasesPath();
     final fullPath = p.join(dbDir, _dbName);
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
 import 'package:mobile/models/workout_log_models.dart';
 import 'package:mobile/pages/beranda/widgets/dashboard_style.dart';
 import 'package:mobile/pages/workout/log/routine_editor_page.dart';
@@ -333,9 +334,10 @@ class _WorkoutPageState extends State<WorkoutPage> {
       future: _templates,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(child: CircularProgressIndicator(color: _pink)),
+          return const SkeletonList(
+            itemCount: 3,
+            itemHeight: 88,
+            padding: EdgeInsets.symmetric(vertical: 8),
           );
         }
         if (snapshot.hasError) {
@@ -387,9 +389,10 @@ class _WorkoutPageState extends State<WorkoutPage> {
       future: _routines,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(child: CircularProgressIndicator(color: _pink)),
+          return const SkeletonList(
+            itemCount: 3,
+            itemHeight: 88,
+            padding: EdgeInsets.symmetric(vertical: 8),
           );
         }
         if (snapshot.hasError) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/widgets/shimmer_skeleton.dart';
 import 'package:mobile/models/workout_program_model.dart';
 import 'package:mobile/pages/workout/workout_preview_page.dart';
 import 'package:mobile/pages/workout/widgets/exercise_list_card.dart';
@@ -153,8 +154,9 @@ class _ProgramDetailPageState extends State<ProgramDetailPage> {
                 future: _futureDetail,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(
-                      child: CircularProgressIndicator(color: _purple),
+                    return const SingleChildScrollView(
+                      physics: NeverScrollableScrollPhysics(),
+                      child: SkeletonList(itemCount: 5, itemHeight: 80),
                     );
                   }
 

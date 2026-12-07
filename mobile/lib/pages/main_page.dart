@@ -11,6 +11,7 @@ import 'package:mobile/widgets/app_navbar.dart';
 import 'package:mobile/pages/beranda/quick_add_fab.dart';
 import 'package:mobile/utils/main_tab_request.dart';
 import 'package:mobile/services/auth_service.dart';
+import 'package:mobile/services/prefetch_service.dart';
 import 'package:mobile/services/sync_service.dart';
 import 'package:mobile/widgets/custom_toast.dart';
 
@@ -40,20 +41,28 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   int _berandaRefreshToken = 0;
   final ScrollController _berandaScrollController = ScrollController();
   DateTime? _lastPressedAt;
-  ToastData? _activeToast;
+
+  /// Tab yang sudah pernah dibuka. Tab lain belum dibangun, jadi ganti tema
+  /// dan buka aplikasi lebih ringan (IndexedStack tetap menjaga state tab
+  /// yang sudah dibuka).
+  final Set<int> _visited = {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    AuthService.instance.syncUserFromApi();
-    SyncService.instance.onSessionStarted();
+    // Sinkronisasi non-kritis ditunda sampai tampilan pertama selesai, agar
+    // tidak berebut CPU/jaringan dengan frame pertama.
+    Future<void>.delayed(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      AuthService.instance.syncUserFromApi();
+      SyncService.instance.onSessionStarted();
+    });
 
     _currentIndex = widget.initialIndex.clamp(0, 4);
+    Prefetch.onTab(_currentIndex);
 
-    // Daftarkan listener untuk mendengarkan toast global
-    CustomToast.toastNotifier.addListener(_onToastChanged);
     // Permintaan pindah tab dari halaman lain (mis. "Ke Beranda").
     mainTabRequest.addListener(_onTabRequest);
   }
@@ -68,18 +77,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    CustomToast.toastNotifier.removeListener(_onToastChanged);
     mainTabRequest.removeListener(_onTabRequest);
     _berandaScrollController.dispose();
     super.dispose();
-  }
-
-  void _onToastChanged() {
-    if (mounted) {
-      setState(() {
-        _activeToast = CustomToast.toastNotifier.value;
-      });
-    }
   }
 
   void _onTabRequest() {
@@ -96,11 +96,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       _currentIndex = index;
     });
+    Prefetch.onTab(index);
   }
+
+  Widget _tab(int index, Widget Function() build) =>
+      _visited.contains(index) ? build() : const SizedBox.shrink();
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    _visited.add(_currentIndex);
 
     return WillPopScope(
       onWillPop: () async {
@@ -129,41 +134,27 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           body: IndexedStack(
             index: _currentIndex,
             children: [
-              BerandaPage(
-                refreshToken: _berandaRefreshToken,
-                scrollController: _berandaScrollController,
-                onTabSelected: _onTabSelected,
+              _tab(
+                0,
+                () => BerandaPage(
+                  refreshToken: _berandaRefreshToken,
+                  scrollController: _berandaScrollController,
+                  onTabSelected: _onTabSelected,
+                ),
               ),
-              ProgressPage(refreshToken: widget.progressRefreshToken),
-              const DietPage(),
-              const WorkoutPage(),
-              const SettingsPage(),
+              _tab(
+                1,
+                () => ProgressPage(refreshToken: widget.progressRefreshToken),
+              ),
+              _tab(2, () => const DietPage()),
+              _tab(3, () => const WorkoutPage()),
+              _tab(4, () => const SettingsPage()),
             ],
           ),
-          bottomNavigationBar: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.bottomCenter,
-            children: [
-              if (_activeToast != null)
-                Positioned(
-                  bottom: 97,
-                  left: 20,
-                  right: 20,
-                  child: CustomToastWidget(
-                    key: ValueKey(_activeToast!.timestamp),
-                    message: _activeToast!.message,
-                    isError: _activeToast!.isError,
-                    onDismissed: () {
-                      if (mounted) {
-                        setState(() {
-                          _activeToast = null;
-                        });
-                      }
-                    },
-                  ),
-                ),
-              AppNavbar(currentIndex: _currentIndex, onTap: _onTabSelected),
-            ],
+          // Navbar melayang; toast keluar-masuk dari belakangnya.
+          bottomNavigationBar: AppNavbar(
+            currentIndex: _currentIndex,
+            onTap: _onTabSelected,
           ),
           floatingActionButton: _currentIndex == 0
               ? QuickAddFab(onAddActivity: () => _onTabSelected(3))

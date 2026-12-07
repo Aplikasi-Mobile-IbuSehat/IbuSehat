@@ -259,7 +259,7 @@ class ProgressCard extends StatelessWidget {
       label: '$title: $value $unit, $target, $percent persen',
       excludeSemantics: true,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
         decoration: BoxDecoration(
           color: s.card,
           borderRadius: BorderRadius.circular(20),
@@ -283,13 +283,13 @@ class ProgressCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: s.isDark ? 0.22 : 0.12),
                     borderRadius: BorderRadius.circular(11),
                   ),
-                  child: Icon(icon, size: 19, color: color),
+                  child: Icon(icon, size: 17, color: color),
                 ),
                 const Spacer(),
                 Container(
@@ -352,7 +352,7 @@ class ProgressCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 5),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(99),
                     child: LinearProgressIndicator(
@@ -364,7 +364,7 @@ class ProgressCard extends StatelessWidget {
                           : const Color(0xFFF1EFF4),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   Text(
                     target,
                     maxLines: 1,
